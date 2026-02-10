@@ -1,4 +1,12 @@
-# Changelog
+## v0.0.X - STEP 3.3: Drag-Only Marking Menu
+
+### Changed
+- Radial menu now requires drag gesture (marking menu style)
+- Click-to-open removed, ESC close removed
+- Drag beyond 12px deadzone shows menu
+- 3-wedge selection via direction (up=🪵, down=ℹ️, right=✖)
+
+---
 
 ## v0.0.4 - STEP 3: Mobile-like Interaction UX
 

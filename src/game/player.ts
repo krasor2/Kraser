@@ -64,13 +64,6 @@ export class Player {
     
     // Setup hover detection
     this.canvas.addEventListener('mousemove', (event) => this.onMouseMove(event));
-    
-    // Setup ESC key to close radial menu
-    window.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        this.radialMenu?.hide();
-      }
-    });
 
     // Initialize tree visual state
     this.initializeTreeVisualState();
@@ -354,11 +347,6 @@ export class Player {
         this.popupManager.showAtWorldPosition(worldPos, this.camera, info);
       }
     });
-    
-    this.radialMenu.setOnClose(() => {
-      // Clear selection when menu is closed
-      this.selectedTree = null;
-    });
   }
 
   /**
@@ -392,9 +380,10 @@ export class Player {
         if (!tree.isCollected && this.isMeshChildOf(tree.getMesh(), clickedObject)) {
           // Check if player is within gather range
           if (tree.canGather(GATHER_RANGE, this.mesh.position)) {
-            this.selectedTree = tree;
-            // Show radial menu at selected tree
-            this.radialMenu?.show(tree);
+            // Radial menu will handle the gesture on pointerdown
+            // Pass trees and player position to canvas for radial menu access
+            (this.canvas as any)._trees = this.trees;
+            (this.canvas as any)._playerPosition = this.mesh.position.clone();
           }
           break;
         }

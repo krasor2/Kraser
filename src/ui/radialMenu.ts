@@ -1,22 +1,42 @@
 /**
- * RadialMenu - A circular radial menu for tree actions
- * DOM overlay that appears when a tree is selected
+ * RadialMenu - Drag-to-Select Marking Menu for Tree Actions
+ * DOM overlay that appears when dragging from a tree
+ * 
+ * Interaction Model:
+ * 1. User pointerdowns on tree → nothing visible yet
+ * 2. User drags beyond DEADZONE_PX (12px) → menu appears at start position
+ * 3. User continues dragging to select a wedge direction
+ * 4. User pointerups → action executes OR cancels if no selection
  */
 
 import * as THREE from 'three';
-import { TreeNode } from '../game/resources/tree';
+import { TreeNode, GATHER_RANGE } from '../game/resources/tree';
 import { audio } from '../audio/audio';
+
+// Gesture Constants
+const DEADZONE_PX = 12;           // pixels to move before menu appears
+const WEDGE_ANGLE = Math.PI / 3;  // 60° per wedge, 3 wedges total
+const MENU_RADIUS = 60;           // radius of the menu for visual purposes
 
 export class RadialMenu {
   private container: HTMLElement;
   private menu: HTMLElement;
   private camera: THREE.Camera;
   private canvas: HTMLCanvasElement;
-  private currentTree: TreeNode | null = null;
+  
+  // Gesture State Machine
+  private gestureState: 'idle' | 'gesture' | 'visible' = 'idle';
+  private gestureStart: { x: number; y: number } | null = null;
+  private gestureTree: TreeNode | null = null;
+  private selectedWedge: number = -1; // -1 = none, 0-2 for wedges
+  
+  // Wedge visual elements
+  private wedgeElements: HTMLElement[] = [];
+  private wedgeLabels: HTMLElement[] = [];
+  
+  // Callbacks
   private onGather?: (tree: TreeNode) => void;
   private onInspect?: (tree: TreeNode) => void;
-  private onClose?: () => void;
-  private buttons: Map<string, HTMLElement> = new Map();
 
   constructor(camera: THREE.Camera, canvas: HTMLCanvasElement) {
     this.camera = camera;
@@ -24,8 +44,12 @@ export class RadialMenu {
     this.container = this.createContainer();
     this.menu = this.createMenu();
     
-    // Add click outside listener
-    document.addEventListener('keydown', this.handleKeyDown.bind(this));
+    // Add gesture event listeners to canvas
+    this.canvas.addEventListener('pointerdown', this.handlePointerDown.bind(this));
+    this.canvas.addEventListener('pointermove', this.handlePointerMove.bind(this));
+    this.canvas.addEventListener('pointerup', this.handlePointerUp.bind(this));
+    this.canvas.addEventListener('pointercancel', this.handlePointerUp.bind(this));
+    this.canvas.addEventListener('pointerleave', this.handlePointerUp.bind(this));
   }
 
   private createContainer(): HTMLElement {
@@ -50,112 +74,314 @@ export class RadialMenu {
     menu.id = 'radial-menu';
     menu.style.cssText = `
       position: absolute;
-      width: 120px;
-      height: 120px;
+      width: ${MENU_RADIUS * 2}px;
+      height: ${MENU_RADIUS * 2}px;
       border-radius: 50%;
       background: rgba(30, 30, 30, 0.85);
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
       display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
       opacity: 0;
       transform: scale(0.8);
-      transition: opacity 0.2s ease-out, transform 0.2s ease-out;
-      pointer-events: auto;
+      transition: opacity 0.15s ease-out, transform 0.15s ease-out;
+      pointer-events: none;
     `;
 
-    // Gather button (top)
-    const gatherBtn = this.createButton('🪵', 'gather', 'Gather Wood');
-    gatherBtn.style.cssText += `
-      position: absolute;
-      top: 5px;
-    `;
-    this.buttons.set('gather', gatherBtn);
+    // Create wedge elements for visual pie chart
+    for (let i = 0; i < 3; i++) {
+      const wedge = document.createElement('div');
+      wedge.className = 'radial-menu-wedge';
+      wedge.style.cssText = `
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 0;
+        height: 0;
+        transform-origin: 0 0;
+        pointer-events: none;
+      `;
+      
+      const label = document.createElement('div');
+      label.className = 'radial-menu-label';
+      label.style.cssText = `
+        position: absolute;
+        color: white;
+        font-size: 14px;
+        pointer-events: none;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+        user-select: none;
+      `;
+      
+      this.wedgeElements.push(wedge);
+      this.wedgeLabels.push(label);
+      menu.appendChild(wedge);
+      menu.appendChild(label);
+    }
 
-    // Inspect button (bottom)
-    const inspectBtn = this.createButton('ℹ️', 'inspect', 'Inspect');
-    inspectBtn.style.cssText += `
+    // Center indicator
+    const center = document.createElement('div');
+    center.style.cssText = `
       position: absolute;
-      bottom: 5px;
-    `;
-    this.buttons.set('inspect', inspectBtn);
-
-    // Close button (right side)
-    const closeBtn = this.createButton('✖', 'close', 'Close Menu');
-    closeBtn.style.cssText += `
-      position: absolute;
-      right: 5px;
       top: 50%;
-      transform: translateY(-50%);
+      left: 50%;
+      width: 8px;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.3);
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
     `;
-    this.buttons.set('close', closeBtn);
-
-    menu.appendChild(gatherBtn);
-    menu.appendChild(inspectBtn);
-    menu.appendChild(closeBtn);
+    menu.appendChild(center);
 
     this.container.appendChild(menu);
     return menu;
   }
 
-  private createButton(icon: string, action: string, title: string): HTMLElement {
-    const btn = document.createElement('button');
-    btn.innerHTML = icon;
-    btn.title = title;
-    btn.style.cssText = `
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      border: 2px solid rgba(255, 255, 255, 0.2);
-      background: rgba(255, 255, 255, 0.1);
-      color: white;
-      font-size: 18px;
-      cursor: pointer;
-      transition: all 0.15s ease;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      user-select: none;
-    `;
+  /**
+   * Handle pointer down - start gesture if on valid tree
+   */
+  private handlePointerDown(event: PointerEvent): void {
+    // Calculate mouse position in normalized device coordinates
+    const rect = this.canvas.getBoundingClientRect();
+    const mouse = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1
+    );
 
-    btn.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      audio.playTick(); // Play tick sound on button click
-      this.handleAction(action);
-    });
+    // Raycast to find tree under cursor
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(mouse, this.camera);
 
-    btn.addEventListener('mouseenter', () => {
-      audio.playTick(); // Play tick sound on hover
-      btn.style.background = 'rgba(255, 255, 255, 0.25)';
-      btn.style.transform = 'scale(1.1)';
-    });
+    const treeMeshes: THREE.Object3D[] = [];
+    // Get trees from canvas data (set by player)
+    const trees: TreeNode[] = (this.canvas as any)._trees || [];
+    
+    for (const tree of trees) {
+      if (!tree.isCollected) {
+        treeMeshes.push(tree.getMesh());
+      }
+    }
 
-    btn.addEventListener('mouseleave', () => {
-      btn.style.background = 'rgba(255, 255, 255, 0.1)';
-      btn.style.transform = 'scale(1)';
-    });
+    const intersects = raycaster.intersectObjects(treeMeshes, true);
 
-    return btn;
+    if (intersects.length > 0) {
+      const clickedObject = intersects[0].object;
+
+      for (const tree of trees) {
+        if (!tree.isCollected && this.isMeshChildOf(tree.getMesh(), clickedObject)) {
+          // Check if player is within gather range
+          const playerPos = (this.canvas as any)._playerPosition || new THREE.Vector3();
+          if (tree.canGather(GATHER_RANGE, playerPos)) {
+            // Start gesture
+            this.gestureState = 'gesture';
+            this.gestureStart = { x: event.clientX, y: event.clientY };
+            this.gestureTree = tree;
+            this.selectedWedge = -1;
+            
+            // Capture pointer to track outside canvas
+            this.canvas.setPointerCapture(event.pointerId);
+          }
+          break;
+        }
+      }
+    }
   }
 
-  private handleAction(action: string): void {
-    if (!this.currentTree) return;
+  /**
+   * Handle pointer move - track gesture and update wedge selection
+   */
+  private handlePointerMove(event: PointerEvent): void {
+    if (this.gestureState === 'idle' || !this.gestureStart) {
+      return;
+    }
 
-    switch (action) {
-      case 'gather':
-        if (this.onGather) this.onGather(this.currentTree);
-        this.hide();
+    const dx = event.clientX - this.gestureStart.x;
+    const dy = event.clientY - this.gestureStart.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+
+    if (this.gestureState === 'gesture') {
+      // Still in deadzone - no visual feedback yet
+      if (distance > DEADZONE_PX) {
+        // Crossed deadzone - show menu
+        this.gestureState = 'visible';
+        this.showMenuAt(this.gestureStart.x, this.gestureStart.y);
+      }
+    }
+
+    if (this.gestureState === 'visible') {
+      // Calculate angle from start position
+      const angle = Math.atan2(dy, dx);
+      this.selectedWedge = this.getWedgeFromAngle(angle);
+      this.updateWedgeSelection();
+    }
+  }
+
+  /**
+   * Handle pointer up - execute action or cancel
+   */
+  private handlePointerUp(event: PointerEvent): void {
+    if (this.gestureState === 'idle') {
+      return;
+    }
+
+    if (this.gestureState === 'visible' && this.selectedWedge >= 0) {
+      // Execute action based on selected wedge
+      this.executeWedgeAction(this.selectedWedge);
+    }
+
+    // Always close menu and reset state
+    this.hide();
+    this.resetGesture();
+
+    // Release pointer capture
+    if (this.gestureStart) {
+      this.canvas.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  /**
+   * Calculate wedge index from angle
+   * Wedge 0 (Top, -90°): Gather
+   * Wedge 1 (Bottom, +90°): Inspect
+   * Wedge 2 (Right, 0°): Close
+   */
+  private getWedgeFromAngle(angle: number): number {
+    // Normalize angle to 0-2π, offset so 0 is at top (-π/2)
+    let normalized = angle - Math.PI / 2;
+    if (normalized < 0) normalized += Math.PI * 2;
+    return Math.floor(normalized / WEDGE_ANGLE) % 3;
+  }
+
+  /**
+   * Show menu at screen position (appears at gesture start)
+   */
+  private showMenuAt(screenX: number, screenY: number): void {
+    audio.playMenuOpen();
+    
+    // Position menu centered at start position (slightly above for better visibility)
+    this.menu.style.left = `${screenX - MENU_RADIUS}px`;
+    this.menu.style.top = `${screenY - MENU_RADIUS - 10}px`;
+    this.menu.style.display = 'block';
+    
+    // Trigger fade in
+    requestAnimationFrame(() => {
+      this.menu.style.opacity = '1';
+      this.menu.style.transform = 'scale(1)';
+    });
+
+    // Draw wedges
+    this.drawWedges();
+  }
+
+  /**
+   * Draw pie chart wedges
+   */
+  private drawWedges(): void {
+    const wedgeLabels = ['🪵', 'ℹ️', '✖'];
+
+    for (let i = 0; i < 3; i++) {
+      const wedge = this.wedgeElements[i];
+      const label = this.wedgeLabels[i];
+      
+      // Calculate rotation for each wedge
+      const rotation = (i * WEDGE_ANGLE * 180 / Math.PI) - 90;
+      
+      // Draw wedge using conic gradient
+      wedge.style.background = `conic-gradient(
+        transparent 0deg,
+        transparent ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
+        rgba(255, 255, 255, 0.05) ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
+        rgba(255, 255, 255, 0.05) ${WEDGE_ANGLE * 180 / Math.PI}deg,
+        transparent ${WEDGE_ANGLE * 180 / Math.PI}deg
+      )`;
+      
+      // Position and rotate wedge
+      wedge.style.width = `${MENU_RADIUS}px`;
+      wedge.style.height = `${MENU_RADIUS}px`;
+      wedge.style.transform = `translate(-50%, -50%) rotate(${rotation}deg)`;
+      
+      // Position label
+      label.textContent = wedgeLabels[i];
+      label.style.left = `${MENU_RADIUS + 20}px`;
+      label.style.top = `50%`;
+      label.style.transform = `translateY(-50%) rotate(${-rotation}deg)`;
+    }
+  }
+
+  /**
+   * Update visual wedge selection
+   */
+  private updateWedgeSelection(): void {
+    for (let i = 0; i < 3; i++) {
+      const wedge = this.wedgeElements[i];
+      
+      if (i === this.selectedWedge) {
+        // Highlight selected wedge
+        wedge.style.background = `conic-gradient(
+          transparent 0deg,
+          transparent ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
+          rgba(255, 200, 100, 0.4) ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
+          rgba(255, 200, 100, 0.4) ${WEDGE_ANGLE * 180 / Math.PI}deg,
+          transparent ${WEDGE_ANGLE * 180 / Math.PI}deg
+        )`;
+      } else {
+        // Reset to default
+        wedge.style.background = `conic-gradient(
+          transparent 0deg,
+          transparent ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
+          rgba(255, 255, 255, 0.05) ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
+          rgba(255, 255, 255, 0.05) ${WEDGE_ANGLE * 180 / Math.PI}deg,
+          transparent ${WEDGE_ANGLE * 180 / Math.PI}deg
+        )`;
+      }
+    }
+  }
+
+  /**
+   * Execute action based on wedge selection
+   * Wedge 0: Gather, Wedge 1: Inspect, Wedge 2: Cancel
+   */
+  private executeWedgeAction(wedge: number): void {
+    if (!this.gestureTree) return;
+
+    switch (wedge) {
+      case 0: // Gather
+        if (this.onGather) this.onGather(this.gestureTree);
         break;
-      case 'inspect':
-        if (this.onInspect) this.onInspect(this.currentTree);
+      case 1: // Inspect
+        if (this.onInspect) this.onInspect(this.gestureTree);
         break;
-      case 'close':
-        this.hide();
-        if (this.onClose) this.onClose();
+      case 2: // Cancel/Close - just do nothing
         break;
     }
+  }
+
+  /**
+   * Reset gesture state
+   */
+  private resetGesture(): void {
+    this.gestureState = 'idle';
+    this.gestureStart = null;
+    this.gestureTree = null;
+    this.selectedWedge = -1;
+  }
+
+  /**
+   * Hide radial menu with animation
+   */
+  hide(): void {
+    this.menu.style.opacity = '0';
+    this.menu.style.transform = 'scale(0.8)';
+    
+    setTimeout(() => {
+      this.menu.style.display = 'none';
+    }, 150);
+  }
+
+  /**
+   * Check if menu is currently visible
+   */
+  isVisible(): boolean {
+    return this.menu.style.display === 'block';
   }
 
   /**
@@ -173,91 +399,28 @@ export class RadialMenu {
   }
 
   /**
-   * Set callback for close action
+   * Check if object is a child of parent (including nested children)
    */
-  setOnClose(callback: () => void): void {
-    this.onClose = callback;
-  }
-
-  /**
-   * Show radial menu at tree's screen position
-   */
-  show(tree: TreeNode): void {
-    this.currentTree = tree;
-    audio.playMenuOpen(); // Play menu open sound
-    const worldPos = tree.getWorldPosition();
-    const screenPos = this.worldToScreen(worldPos);
-    
-    this.menu.style.left = `${screenPos.x}px`;
-    this.menu.style.top = `${screenPos.y - 90}px`; // Position menu above tree
-    this.menu.style.display = 'flex';
-    
-    // Trigger fade in
-    requestAnimationFrame(() => {
-      this.menu.style.opacity = '1';
-      this.menu.style.transform = 'scale(1)';
-    });
-  }
-
-  /**
-   * Hide radial menu with animation
-   */
-  hide(): void {
-    this.menu.style.opacity = '0';
-    this.menu.style.transform = 'scale(0.8)';
-    
-    setTimeout(() => {
-      this.menu.style.display = 'none';
-      this.currentTree = null;
-    }, 200);
-  }
-
-  /**
-   * Toggle menu visibility
-   */
-  toggle(tree: TreeNode): void {
-    if (this.menu.style.display === 'flex') {
-      this.hide();
-    } else {
-      this.show(tree);
+  private isMeshChildOf(parent: THREE.Object3D, child: THREE.Object3D): boolean {
+    let current: THREE.Object3D | null = child;
+    while (current) {
+      if (current === parent) {
+        return true;
+      }
+      current = current.parent;
     }
-  }
-
-  /**
-   * Check if menu is currently visible
-   */
-  isVisible(): boolean {
-    return this.menu.style.display === 'flex';
-  }
-
-  /**
-   * Handle ESC key to close menu (removed canvas click closing)
-   */
-  private handleKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && this.menu.style.display === 'flex') {
-      this.hide();
-      if (this.onClose) this.onClose();
-    }
-  }
-
-  /**
-   * Convert world position to screen coordinates
-   */
-  private worldToScreen(worldPos: THREE.Vector3): { x: number; y: number } {
-    const vector = worldPos.clone();
-    vector.project(this.camera);
-
-    const x = (vector.x * 0.5 + 0.5) * this.canvas.width;
-    const y = (-(vector.y * 0.5) + 0.5) * this.canvas.height;
-
-    return { x, y };
+    return false;
   }
 
   /**
    * Destroy the radial menu and clean up
    */
   destroy(): void {
-    document.removeEventListener('keydown', this.handleKeyDown.bind(this));
+    this.canvas.removeEventListener('pointerdown', this.handlePointerDown.bind(this));
+    this.canvas.removeEventListener('pointermove', this.handlePointerMove.bind(this));
+    this.canvas.removeEventListener('pointerup', this.handlePointerUp.bind(this));
+    this.canvas.removeEventListener('pointercancel', this.handlePointerUp.bind(this));
+    this.canvas.removeEventListener('pointerleave', this.handlePointerUp.bind(this));
     this.menu.remove();
     this.container.remove();
   }

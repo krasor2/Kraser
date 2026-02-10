@@ -22,12 +22,12 @@ npm run build
 - **Mouse Wheel**: Zoom in/out
 
 ### Interaction
-- **Click/Tap** tree: Select tree
-- **E**: Gather wood from nearby trees
-- Radial Menu:
-  - **Gather**: Collect resources from selected tree
-  - **Inspect**: View tree details
-  - **Click center/outside**: Close menu
+- **Drag on tree** → Shows radial menu (marking menu style)
+  - Drag up: Gather 🪵
+  - Drag down: Inspect ℹ️
+  - Drag right: Cancel ✖
+- Release to execute action
+- Deadzone (12px) prevents accidental menu opening
 
 ### Other
 - **R**: Reset player position
