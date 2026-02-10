@@ -5,6 +5,7 @@ import { TreeNode, GATHER_RANGE } from './resources/tree';
 import { inventory } from './inventory';
 import { audio } from '../audio/audio';
 import { PopupManager } from '../ui/popup';
+import { RadialMenu } from '../ui/radialMenu';
 
 // Visual effect constants
 const SELECTION_SCALE = 1.08;
@@ -26,6 +27,7 @@ export class Player {
   private terrainSize: number;
   private trees: TreeNode[];
   private popupManager?: PopupManager;
+  private radialMenu?: RadialMenu;
   private camera: THREE.Camera;
   
   // Selection state
@@ -50,6 +52,12 @@ export class Player {
     this.popupManager = popupManager;
     this.camera = camera || new THREE.Camera();
     this.canvas = canvas || document.createElement('canvas');
+    
+    // Setup radial menu if canvas is provided
+    if (this.canvas) {
+      this.radialMenu = new RadialMenu(this.camera, this.canvas);
+      this.setupRadialMenuCallbacks();
+    }
     
     // Setup click/tap selection
     this.canvas.addEventListener('pointerdown', (event) => this.onPointerDown(event));
@@ -308,6 +316,45 @@ export class Player {
   }
 
   /**
+   * Setup callbacks for radial menu actions
+   */
+  private setupRadialMenuCallbacks(): void {
+    if (!this.radialMenu) return;
+    
+    this.radialMenu.setOnGather((tree: TreeNode) => {
+      // Gather action - same logic as E key
+      if (tree.canGather(GATHER_RANGE, this.mesh.position)) {
+        tree.gather();
+        inventory.addWood(1);
+        audio.playPlink();
+        tree.removeFromScene();
+        
+        if (this.popupManager) {
+          this.popupManager.showWoodGathered(tree.getWorldPosition(), this.camera);
+        }
+        
+        // Hide menu after gathering
+        this.radialMenu?.hide();
+        this.selectedTree = null;
+      }
+    });
+    
+    this.radialMenu.setOnInspect((tree: TreeNode) => {
+      // Show simple info
+      const info = 'Tree\nGives: Wood';
+      if (this.popupManager) {
+        const worldPos = tree.getWorldPosition();
+        this.popupManager.showAtWorldPosition(worldPos, this.camera, info);
+      }
+    });
+    
+    this.radialMenu.setOnClose(() => {
+      // Clear selection when menu is closed
+      this.selectedTree = null;
+    });
+  }
+
+  /**
    * Handle pointer down event for tree selection
    */
   private onPointerDown(event: PointerEvent): void {
@@ -339,6 +386,8 @@ export class Player {
           // Check if player is within gather range
           if (tree.canGather(GATHER_RANGE, this.mesh.position)) {
             this.selectedTree = tree;
+            // Show radial menu at selected tree
+            this.radialMenu?.show(tree);
           }
           break;
         }
@@ -365,5 +414,14 @@ export class Player {
    */
   getSelectedTree(): TreeNode | null {
     return this.selectedTree;
+  }
+
+  /**
+   * Destroy the player and clean up resources
+   */
+  destroy(): void {
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown.bind(this));
+    this.canvas.removeEventListener('mousemove', this.onMouseMove.bind(this));
+    this.radialMenu?.destroy();
   }
 }
