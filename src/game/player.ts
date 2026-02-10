@@ -1,0 +1,77 @@
+import * as THREE from 'three';
+import { Input } from '../engine/input';
+
+export class Player {
+  private mesh: THREE.Mesh;
+  private velocity: THREE.Vector3 = new THREE.Vector3();
+  private acceleration: number = 15;
+  private maxSpeed: number = 8;
+  private friction: number = 10;
+  private groundY: number = 1;
+  private input: Input;
+  private startPosition: THREE.Vector3;
+
+  constructor(scene: THREE.Scene, input: Input, groundY: number) {
+    this.input = input;
+    this.groundY = groundY;
+
+    const geometry = new THREE.BoxGeometry(1, 2, 1);
+    const material = new THREE.MeshStandardMaterial({
+      color: 0xff4444,
+      roughness: 0.5,
+      metalness: 0.5
+    });
+
+    this.mesh = new THREE.Mesh(geometry, material);
+    this.mesh.position.set(0, this.groundY, 0);
+    this.mesh.castShadow = true;
+    this.startPosition = this.mesh.position.clone();
+
+    scene.add(this.mesh);
+  }
+
+  update(delta: number): void {
+    const direction = this.input.getMoveDirection();
+    const moveX = direction.x;
+    const moveZ = direction.z;
+
+    if (moveX !== 0 || moveZ !== 0) {
+      this.velocity.x += moveX * this.acceleration * delta;
+      this.velocity.z += moveZ * this.acceleration * delta;
+    }
+
+    const speed = Math.sqrt(
+      this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z
+    );
+
+    if (speed > this.maxSpeed) {
+      const scale = this.maxSpeed / speed;
+      this.velocity.x *= scale;
+      this.velocity.z *= scale;
+    }
+
+    if (moveX === 0) {
+      this.velocity.x -= Math.sign(this.velocity.x) * this.friction * delta;
+      if (Math.abs(this.velocity.x) < 0.1) this.velocity.x = 0;
+    }
+
+    if (moveZ === 0) {
+      this.velocity.z -= Math.sign(this.velocity.z) * this.friction * delta;
+      if (Math.abs(this.velocity.z) < 0.1) this.velocity.z = 0;
+    }
+
+    this.mesh.position.x += this.velocity.x * delta;
+    this.mesh.position.z += this.velocity.z * delta;
+
+    if (this.input.isResetPressed()) {
+      this.mesh.position.copy(this.startPosition);
+      this.velocity.set(0, 0, 0);
+    }
+
+    this.mesh.position.y = this.groundY;
+  }
+
+  getPosition(): THREE.Vector3 {
+    return this.mesh.position;
+  }
+}
