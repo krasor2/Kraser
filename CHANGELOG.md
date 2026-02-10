@@ -2,7 +2,12 @@
 
 ## v0.0.3 - STEP 2: First Fun Loop
 
+### Fixed
+- TreeNode.canGather() now properly calculates world position via updateMatrixWorld/getWorldPosition
+- Player.update() uses tree.canGather(GATHER_RANGE) instead of hardcoded distance < 2
+
 ### Added
+- GATHER_RANGE constant (2.0 units) for consistent gathering distance
 - Inventory system with wood counter
 - Tree resource nodes (cylinder trunk + cone foliage)
 - 20 trees spawn deterministically on terrain

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Terrain } from '../terrain';
 
+export const GATHER_RANGE = 2.0; // units
+
 /**
  * Seeded pseudo-random hash function for deterministic tree placement
  */
@@ -19,25 +21,22 @@ function seededRandom(x: number, z: number, seed: number): number {
 export class TreeNode {
   private mesh: THREE.Group;
   private isCollectedFlag: boolean = false;
-  private worldPosition: THREE.Vector3;
+  private tmpVec: THREE.Vector3 = new THREE.Vector3();
 
-  constructor(x: number, terrain: Terrain) {
-    this.worldPosition = new THREE.Vector3();
-    this.mesh = this.createTreeMesh(x, terrain);
-    this.mesh.getWorldPosition(this.worldPosition);
+  constructor(x: number, z: number, terrain: Terrain) {
+    this.mesh = this.createTreeMesh(x, z, terrain);
   }
 
   /**
    * Create the tree mesh (cylinder trunk + cone foliage)
    */
-  private createTreeMesh(x: number, terrain: Terrain): THREE.Group {
+  private createTreeMesh(x: number, z: number, terrain: Terrain): THREE.Group {
     const group = new THREE.Group();
     
-    // Get terrain height at this position
-    const terrainHeight = terrain.getHeightAt(x, 0);
-    const z = 0; // Will be updated when positioning
+    // Get terrain height at the correct (x, z) position
+    const terrainHeight = terrain.getHeightAt(x, z);
     
-    // Use seeded random for variation based on x position
+    // Use seeded random for variation based on x, z position
     const rand = seededRandom(x, z, terrain['settings']?.seed ?? 12345);
     
     // Tree dimensions with variation
@@ -77,9 +76,8 @@ export class TreeNode {
     foliage.position.y = trunkHeight + foliageHeight / 2;
     group.add(foliage);
     
-    // Position the entire tree group on terrain
-    const zPos = 0; // Base z, will be randomized in createTrees
-    group.position.set(x, terrainHeight, zPos);
+    // Position the entire tree group on terrain at correct (x, z)
+    group.position.set(x, terrainHeight, z);
     
     return group;
   }
@@ -90,8 +88,10 @@ export class TreeNode {
   public canGather(range: number, playerPos: THREE.Vector3): boolean {
     if (this.isCollectedFlag) return false;
     
-    const distance = this.worldPosition.distanceTo(playerPos);
-    return distance <= range;
+    this.mesh.updateMatrixWorld(true);
+    this.mesh.getWorldPosition(this.tmpVec);
+    const distance = this.tmpVec.distanceTo(playerPos);
+    return distance < range;
   }
 
   /**
@@ -119,7 +119,9 @@ export class TreeNode {
    * Get world position for popup positioning
    */
   public getWorldPosition(): THREE.Vector3 {
-    return this.worldPosition.clone();
+    this.mesh.updateMatrixWorld(true);
+    this.mesh.getWorldPosition(this.tmpVec);
+    return this.tmpVec.clone();
   }
 
   /**
@@ -149,13 +151,8 @@ export function createTrees(terrain: Terrain, count: number): TreeNode[] {
     const x = (randX - 0.5) * (terrainSize - 4);
     const z = (randZ - 0.5) * (terrainSize - 4);
     
-    // Create tree with custom position
-    const tree = new TreeNode(x, terrain);
-    
-    // Update z position after creation
-    const mesh = tree.getMesh();
-    mesh.position.z = z;
-    mesh.getWorldPosition(new THREE.Vector3());
+    // Create tree with correct (x, z) position - height calculated at actual position
+    const tree = new TreeNode(x, z, terrain);
     
     trees.push(tree);
   }

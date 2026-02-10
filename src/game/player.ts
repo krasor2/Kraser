@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Input } from '../engine/input';
 import { Terrain } from './terrain';
-import { TreeNode } from './resources/tree';
+import { TreeNode, GATHER_RANGE } from './resources/tree';
 import { inventory } from './inventory';
 import { audio } from '../audio/audio';
 import { PopupManager } from '../ui/popup';
@@ -89,16 +89,12 @@ export class Player {
     this.mesh.position.y = this.terrain.getHeightAt(this.mesh.position.x, this.mesh.position.z) + 1;
 
     // Tree interaction - find nearby uncollected tree
-    const playerPos = this.mesh.position.clone();
     let nearbyTree: TreeNode | null = null;
 
     for (const tree of this.trees) {
-      if (!tree.isCollected) {
-        const treePos = tree.getWorldPosition();
-        if (playerPos.distanceTo(treePos) < 2) {
-          nearbyTree = tree;
-          break;
-        }
+      if (!tree.isCollected && tree.canGather(GATHER_RANGE, this.mesh.position)) {
+        nearbyTree = tree;
+        break;
       }
     }
 
