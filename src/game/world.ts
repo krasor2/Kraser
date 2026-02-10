@@ -13,6 +13,7 @@ export class World {
   private stones: StoneNode[] = [];
   private stockpile!: Stockpile;
   private tribesman!: Tribesman;
+  private miner!: Tribesman;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -21,6 +22,7 @@ export class World {
     this.createStones();
     this.createStockpile();
     this.createTribesman();
+    this.createMiner();
     this.createLighting();
   }
 
@@ -56,14 +58,27 @@ export class World {
   }
 
   private createTribesman(): void {
-    // Tribesman positioned near stockpile (5 units away)
+    // Tribesman (Lumberjack) positioned near stockpile (5 units away)
     this.tribesman = new Tribesman(
       () => this.getGatherables(),  // Provider function
       this.stockpile,
       this.terrain,
-      { x: 5, z: 0 }
+      { x: 5, z: 0 },
+      'wood'  // Target resource type
     );
     this.scene.add(this.tribesman.getMesh());
+  }
+
+  private createMiner(): void {
+    // Miner positioned on opposite side of stockpile (-8 units away)
+    this.miner = new Tribesman(
+      () => this.getGatherables(),  // Provider function
+      this.stockpile,
+      this.terrain,
+      { x: -8, z: 0 },
+      'stone'  // Target resource type
+    );
+    this.scene.add(this.miner.getMesh());
   }
 
   private createLighting(): void {
@@ -86,7 +101,7 @@ export class World {
 
   /**
    * Provider function - returns fresh gatherables array each call
-   * Used by Tribesman to find nearest wood
+   * Used by Tribesman and Miner to find nearest resources
    */
   getGatherables(): Gatherable[] {
     return [...this.trees, ...this.stones];
@@ -110,5 +125,17 @@ export class World {
 
   getTribesman(): Tribesman {
     return this.tribesman;
+  }
+
+  getMiner(): Tribesman {
+    return this.miner;
+  }
+
+  /**
+   * Get all worker NPCs for iteration
+   * Defensive: filters out undefined workers for type safety
+   */
+  getWorkers(): Tribesman[] {
+    return [this.tribesman, this.miner].filter((w): w is Tribesman => w !== undefined);
   }
 }
