@@ -18,6 +18,7 @@ class Game {
   private player: Player;
   private camera: Camera;
   private popupManager: PopupManager;
+  private hud: HUD;
 
   constructor() {
     const container = document.getElementById('game-container') as HTMLElement;
@@ -36,7 +37,7 @@ class Game {
     void audio;
 
     this.popupManager = new PopupManager();
-    new HUD(inventory);
+    this.hud = new HUD(inventory, this.world.getTribesman());
 
     const threeCamera = this.renderer.getCamera();
     this.camera = new Camera(threeCamera, this.input);
@@ -50,7 +51,8 @@ class Game {
       this.world.getStones(),
       this.popupManager,
       threeCamera,
-      this.renderer.getCanvas()
+      this.renderer.getCanvas(),
+      this.world.getTribesman()
     );
 
     this.loop.start((delta) => this.update(delta));
@@ -59,10 +61,22 @@ class Game {
   private update(delta: number): void {
     this.player.update(delta);
 
+    // Update tribesman NPC
+    const tribesman = this.world.getTribesman();
+    if (tribesman) {
+      tribesman.update(delta);
+    }
+
+    // Update HUD (tribesman status polling)
+    this.hud.update();
+
     const playerPosition = this.player.getPosition();
     this.camera.update(delta, playerPosition);
 
     this.renderer.render();
+
+    // End of frame - snapshot input for edge detection
+    this.input.endFrame();
   }
 }
 

@@ -2,18 +2,25 @@ import * as THREE from 'three';
 import { Terrain } from './terrain';
 import { TreeNode, createTrees } from './resources/tree';
 import { StoneNode, createStones } from './resources/stone';
+import { Gatherable } from './resources/gatherable';
+import { Stockpile } from './entities/stockpile';
+import { Tribesman } from './entities/tribesman';
 
 export class World {
   private scene: THREE.Scene;
   private terrain!: Terrain;
   private trees: TreeNode[] = [];
   private stones: StoneNode[] = [];
+  private stockpile!: Stockpile;
+  private tribesman!: Tribesman;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     this.createTerrain();
     this.createTrees();
     this.createStones();
+    this.createStockpile();
+    this.createTribesman();
     this.createLighting();
   }
 
@@ -42,6 +49,23 @@ export class World {
     }
   }
 
+  private createStockpile(): void {
+    // Stockpile at center of map
+    this.stockpile = new Stockpile(0, 0, this.terrain);
+    this.scene.add(this.stockpile.getMesh());
+  }
+
+  private createTribesman(): void {
+    // Tribesman positioned near stockpile (5 units away)
+    this.tribesman = new Tribesman(
+      () => this.getGatherables(),  // Provider function
+      this.stockpile,
+      this.terrain,
+      { x: 5, z: 0 }
+    );
+    this.scene.add(this.tribesman.getMesh());
+  }
+
   private createLighting(): void {
     const ambient = new THREE.AmbientLight(0xffffff, 0.5);
     this.scene.add(ambient);
@@ -60,6 +84,14 @@ export class World {
     this.scene.add(directional);
   }
 
+  /**
+   * Provider function - returns fresh gatherables array each call
+   * Used by Tribesman to find nearest wood
+   */
+  getGatherables(): Gatherable[] {
+    return [...this.trees, ...this.stones];
+  }
+
   getTerrain(): Terrain {
     return this.terrain;
   }
@@ -70,5 +102,13 @@ export class World {
 
   getStones(): StoneNode[] {
     return this.stones;
+  }
+
+  getStockpile(): Stockpile {
+    return this.stockpile;
+  }
+
+  getTribesman(): Tribesman {
+    return this.tribesman;
   }
 }

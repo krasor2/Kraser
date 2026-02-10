@@ -4,6 +4,7 @@ import { Terrain } from './terrain';
 import { TreeNode } from './resources/tree';
 import { StoneNode } from './resources/stone';
 import { Gatherable } from './resources/gatherable';
+import { Tribesman } from './entities/tribesman';
 import { inventory } from './inventory';
 import { audio } from '../audio/audio';
 import { PopupManager } from '../ui/popup';
@@ -32,26 +33,30 @@ export class Player {
   private popupManager?: PopupManager;
   private radialMenu?: RadialMenu;
   private camera: THREE.Camera;
-  
+  private tribesman?: Tribesman;
+
   // Selection state (still tree-specific for now, could be generic later)
   private selectedTree: TreeNode | null = null;
   private raycaster: THREE.Raycaster = new THREE.Raycaster();
   private mouse: THREE.Vector2 = new THREE.Vector2();
   private canvas: HTMLCanvasElement;
-  
+
   // Generic hover state - single Gatherable instead of per-type
   private hoveredResource: Gatherable | null = null;
 
   // Generic visual state tracking for all Gatherables
   private originalMaterials: Map<Gatherable, THREE.MeshStandardMaterial[]> = new Map();
-  
+
   // Tree-specific scale tracking (trees have scale effect, stones don't)
   private treeOriginalScales: Map<TreeNode, THREE.Vector3> = new Map();
 
   // Stable DOM listener references
   private readonly onCanvasMouseMove = (event: MouseEvent): void => this.onMouseMove(event);
 
-  constructor(scene: THREE.Scene, input: Input, groundY: number, terrain: Terrain, terrainSize: number = 50, trees: TreeNode[] = [], stones: StoneNode[] = [], popupManager?: PopupManager, camera?: THREE.Camera, canvas?: HTMLCanvasElement) {
+  // Toggle range for L key
+  private readonly TOGGLE_RANGE = 3.5;
+
+  constructor(scene: THREE.Scene, input: Input, groundY: number, terrain: Terrain, terrainSize: number = 50, trees: TreeNode[] = [], stones: StoneNode[] = [], popupManager?: PopupManager, camera?: THREE.Camera, canvas?: HTMLCanvasElement, tribesman?: Tribesman) {
     this.input = input;
     this.terrain = terrain;
     this.terrainSize = terrainSize;
@@ -60,7 +65,8 @@ export class Player {
     this.popupManager = popupManager;
     this.camera = camera || new THREE.Camera();
     this.canvas = canvas || document.createElement('canvas');
-    
+    this.tribesman = tribesman;
+
     // Setup radial menu if canvas is provided
     if (this.canvas) {
       this.radialMenu = new RadialMenu(this.camera, this.canvas, {
@@ -100,7 +106,7 @@ export class Player {
       if (!tree.isCollected) {
         const mesh = tree.getMesh();
         this.treeOriginalScales.set(tree, mesh.scale.clone());
-        
+
         // Find all MeshStandardMaterials via traverse
         const materials = this.findMaterials(mesh);
         if (materials.length > 0) {
@@ -108,7 +114,7 @@ export class Player {
         }
       }
     }
-    
+
     // Process stones
     for (const stone of this.stones) {
       if (!stone.isCollected) {
@@ -156,21 +162,21 @@ export class Player {
    */
   private updateHoverDetection(): void {
     this.raycaster.setFromCamera(this.mouse, this.camera);
-    
+
     // Collect all meshes via getGatherables()
     const meshes: THREE.Object3D[] = [];
     for (const g of this.getGatherables()) {
       if (!g.isCollected) meshes.push(g.getMesh());
     }
-    
+
     const intersects = this.raycaster.intersectObjects(meshes, true);
-    
+
     // Reset hover state
     this.hoveredResource = null;
-    
+
     if (intersects.length > 0) {
       const hoveredObject = intersects[0].object;
-      
+
       // Check all gatherables
       for (const g of this.getGatherables()) {
         if (!g.isCollected && this.isMeshChildOf(g.getMesh(), hoveredObject)) {
@@ -188,12 +194,12 @@ export class Player {
    */
   private updateSelectionHighlight(delta: number): void {
     const targetScale = this.selectedTree ? SELECTION_SCALE : 1.0;
-    
+
     for (const tree of this.trees) {
       if (!tree.isCollected && tree !== this.hoveredResource && tree !== this.selectedTree) {
         const mesh = tree.getMesh();
         const originalScale = this.treeOriginalScales.get(tree);
-        
+
         if (originalScale) {
           // Smoothly lerp scale
           mesh.scale.lerp(originalScale.clone().multiplyScalar(targetScale), SELECTION_LERP_SPEED * delta);
@@ -207,7 +213,7 @@ export class Player {
    */
   private updateHoverHighlight(delta: number): void {
     const targetEmissive = new THREE.Color(HOVER_EMISSIVE);
-    
+
     // Reset all gatherables that are NOT hovered
     for (const g of this.getGatherables()) {
       if (!g.isCollected && g !== this.hoveredResource && g !== this.selectedTree) {
@@ -219,7 +225,7 @@ export class Player {
         }
       }
     }
-    
+
     // Apply hover effect to hovered resource
     if (this.hoveredResource && this.hoveredResource !== this.selectedTree) {
       const materials = this.originalMaterials.get(this.hoveredResource);
@@ -237,16 +243,16 @@ export class Player {
   private updateNearbyHints(delta: number): void {
     const time = Date.now() * 0.001;
     const pulseAmount = (Math.sin(time * 2) * 0.5 + 0.5) * 0.3; // Gentle pulse 0-0.3
-    
+
     const baseColor = new THREE.Color(NEARBY_EMISSIVE);
     const pulseColor = new THREE.Color(NEARBY_EMISSIVE).addScalar(pulseAmount * 0.5);
     const targetEmissive = new THREE.Color().lerpColors(baseColor, pulseColor, pulseAmount);
-    
+
     for (const g of this.getGatherables()) {
       if (!g.isCollected && g !== this.hoveredResource && g !== this.selectedTree) {
         const inRange = g.canGather(g.gatherRange, this.mesh.position);
         const materials = this.originalMaterials.get(g);
-        
+
         if (materials) {
           if (inRange) {
             for (const mat of materials) {
@@ -311,7 +317,7 @@ export class Player {
     if (this.input.isDown('KeyE')) {
       let nearestResource: Gatherable | null = null;
       let nearestDistance = Infinity;
-      
+
       for (const g of this.getGatherables()) {
         if (!g.isCollected && g.canGather(g.gatherRange, this.mesh.position)) {
           const dist = this.mesh.position.distanceTo(g.getWorldPosition());
@@ -321,7 +327,7 @@ export class Player {
           }
         }
       }
-      
+
       if (nearestResource) {
         this.gatherResource(nearestResource);
       }
@@ -332,6 +338,14 @@ export class Player {
     this.updateSelectionHighlight(delta);
     this.updateHoverHighlight(delta);
     this.updateNearbyHints(delta);
+
+    // L key - toggle tribesman job (edge-triggered)
+    if (this.tribesman && this.input.isPressedJustNow('KeyL')) {
+      const dist = this.mesh.position.distanceTo(this.tribesman.getPosition());
+      if (dist < this.TOGGLE_RANGE) {
+        this.tribesman.toggleJob();
+      }
+    }
   }
 
   getPosition(): THREE.Vector3 {
@@ -347,10 +361,10 @@ export class Player {
     if (!resource.canGather(resource.gatherRange, this.mesh.position)) {
       return;
     }
-    
+
     // Perform gather and get result
     const result = resource.gather();
-    
+
     // Add to inventory based on resource type
     switch (result.resourceType) {
       case 'wood':
@@ -375,13 +389,13 @@ export class Player {
           this.popupManager.showAtWorldPosition(result.position, this.camera, `+${result.amount} ${result.gatherIcon}`);
         }
     }
-    
+
     // Despawn the resource
     resource.removeFromScene();
-    
+
     // Hide radial menu if open
     this.radialMenu?.hide();
-    
+
     // Clear selection
     this.selectedTree = null;
   }
@@ -391,12 +405,12 @@ export class Player {
    */
   private setupRadialMenuCallbacks(): void {
     if (!this.radialMenu) return;
-    
+
     // Single gather callback for all resource types
     this.radialMenu.setOnGather((resource: Gatherable) => {
       this.gatherResource(resource);
     });
-    
+
     // Single inspect callback for all resource types
     this.radialMenu.setOnInspect((resource: Gatherable) => {
       if (this.popupManager) {

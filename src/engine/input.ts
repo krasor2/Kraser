@@ -1,5 +1,6 @@
 export class Input {
   private keys: Map<string, boolean> = new Map();
+  private prevKeys: Map<string, boolean> = new Map();
   private mouseWheel: number = 0;
 
   constructor() {
@@ -22,6 +23,18 @@ export class Input {
 
   isDown(code: string): boolean {
     return this.keys.get(code) ?? false;
+  }
+
+  isPressedJustNow(code: string): boolean {
+    const isDown = this.keys.get(code) ?? false;
+    const wasDown = this.prevKeys.get(code) ?? false;
+    // Pure check: current is DOWN && previous was NOT DOWN = rising edge
+    return isDown && !wasDown;
+  }
+
+  endFrame(): void {
+    this.prevKeys.clear();
+    this.keys.forEach((value, key) => this.prevKeys.set(key, value));
   }
 
   getMoveDirection(): { x: number; z: number } {

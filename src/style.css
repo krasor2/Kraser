@@ -52,6 +52,14 @@ canvas {
   font-size: 20px;
 }
 
+.tribesman-status {
+  margin-left: 12px;
+  padding-left: 12px;
+  border-left: 1px solid rgba(255, 255, 255, 0.3);
+  font-size: 14px;
+  color: #ccc;
+}
+
 /* Radial Menu Action Styles */
 .radial-action {
   background: rgba(255, 255, 255, 0.1);
