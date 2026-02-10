@@ -189,7 +189,7 @@ export class RadialMenu {
     const screenPos = this.worldToScreen(worldPos);
     
     this.menu.style.left = `${screenPos.x}px`;
-    this.menu.style.top = `${screenPos.y - 50}px`; // Position closer to tree
+    this.menu.style.top = `${screenPos.y - 90}px`; // Position menu above tree
     this.menu.style.display = 'flex';
     
     // Trigger fade in
