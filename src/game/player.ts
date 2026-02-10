@@ -6,6 +6,14 @@ import { inventory } from './inventory';
 import { audio } from '../audio/audio';
 import { PopupManager } from '../ui/popup';
 
+// Visual effect constants
+const SELECTION_SCALE = 1.08;
+const SELECTION_LERP_SPEED = 5;
+const HOVER_EMISSIVE = 0x114411;
+const NEARBY_EMISSIVE = 0x081008;
+const HOVER_LERP_SPEED = 8;
+const NEARBY_LERP_SPEED = 4;
+
 export class Player {
   private mesh: THREE.Mesh;
   private velocity: THREE.Vector3 = new THREE.Vector3();
@@ -25,6 +33,14 @@ export class Player {
   private raycaster: THREE.Raycaster = new THREE.Raycaster();
   private mouse: THREE.Vector2 = new THREE.Vector2();
   private canvas: HTMLCanvasElement;
+  
+  // Hover state
+  private hoveredTree: TreeNode | null = null;
+  
+  // Visual state tracking for trees
+  private treeOriginalScales: Map<TreeNode, THREE.Vector3> = new Map();
+  private treeOriginalEmissives: Map<TreeNode, THREE.Color> = new Map();
+  private treeFoliageMaterials: Map<TreeNode, THREE.MeshStandardMaterial[]> = new Map();
 
   constructor(scene: THREE.Scene, input: Input, groundY: number, terrain: Terrain, terrainSize: number = 50, trees: TreeNode[] = [], popupManager?: PopupManager, camera?: THREE.Camera, canvas?: HTMLCanvasElement) {
     this.input = input;
@@ -37,6 +53,12 @@ export class Player {
     
     // Setup click/tap selection
     this.canvas.addEventListener('pointerdown', (event) => this.onPointerDown(event));
+    
+    // Setup hover detection
+    this.canvas.addEventListener('mousemove', (event) => this.onMouseMove(event));
+
+    // Initialize tree visual state
+    this.initializeTreeVisualState();
 
     const geometry = new THREE.BoxGeometry(1, 2, 1);
     const material = new THREE.MeshStandardMaterial({
@@ -51,6 +73,161 @@ export class Player {
     this.startPosition = this.mesh.position.clone();
 
     scene.add(this.mesh);
+  }
+
+  /**
+   * Initialize visual state tracking for all trees
+   */
+  private initializeTreeVisualState(): void {
+    for (const tree of this.trees) {
+      if (!tree.isCollected) {
+        const mesh = tree.getMesh();
+        // Store original scale
+        this.treeOriginalScales.set(tree, mesh.scale.clone());
+        
+        // Find foliage materials (second child of the group is foliage)
+        const foliageMaterials: THREE.MeshStandardMaterial[] = [];
+        const foliage = mesh.children[1];
+        if (foliage && foliage instanceof THREE.Mesh && foliage.material instanceof THREE.MeshStandardMaterial) {
+          const originalEmissive = new THREE.Color(foliage.material.emissive);
+          this.treeOriginalEmissives.set(tree, originalEmissive.clone());
+          foliageMaterials.push(foliage.material);
+        }
+        this.treeFoliageMaterials.set(tree, foliageMaterials);
+      }
+    }
+  }
+
+  /**
+   * Handle mouse move for hover detection
+   */
+  private onMouseMove(event: MouseEvent): void {
+    const rect = this.canvas.getBoundingClientRect();
+    this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  }
+
+  /**
+   * Update hover detection using raycaster
+   */
+  private updateHoverDetection(): void {
+    this.raycaster.setFromCamera(this.mouse, this.camera);
+    
+    const treeMeshes: THREE.Object3D[] = [];
+    for (const tree of this.trees) {
+      if (!tree.isCollected) {
+        treeMeshes.push(tree.getMesh());
+      }
+    }
+    
+    const intersects = this.raycaster.intersectObjects(treeMeshes, true);
+    
+    if (intersects.length > 0) {
+      const hoveredObject = intersects[0].object;
+      
+      for (const tree of this.trees) {
+        if (!tree.isCollected && this.isMeshChildOf(tree.getMesh(), hoveredObject)) {
+          // Only hover if tree is in range
+          if (tree.canGather(GATHER_RANGE, this.mesh.position)) {
+            this.hoveredTree = tree;
+            return;
+          }
+        }
+      }
+    }
+    
+    this.hoveredTree = null;
+  }
+
+  /**
+   * Update visual highlight for selected tree (gentle scale effect)
+   */
+  private updateSelectionHighlight(delta: number): void {
+    const targetScale = this.selectedTree ? SELECTION_SCALE : 1.0;
+    
+    for (const tree of this.trees) {
+      if (!tree.isCollected && !this.isTreeHoveredOrSelected(tree)) {
+        const mesh = tree.getMesh();
+        const originalScale = this.treeOriginalScales.get(tree);
+        
+        if (originalScale) {
+          // Smoothly lerp scale
+          mesh.scale.lerp(originalScale.clone().multiplyScalar(targetScale), SELECTION_LERP_SPEED * delta);
+        }
+      }
+    }
+  }
+
+  /**
+   * Update visual highlight for hovered tree (subtle emissive glow)
+   */
+  private updateHoverHighlight(delta: number): void {
+    // Reset all hover effects first
+    for (const tree of this.trees) {
+      if (!tree.isCollected && tree !== this.hoveredTree && tree !== this.selectedTree) {
+        const materials = this.treeFoliageMaterials.get(tree);
+        const originalEmissive = this.treeOriginalEmissives.get(tree);
+        
+        if (materials && originalEmissive) {
+          for (const mat of materials) {
+            mat.emissive.lerp(originalEmissive, HOVER_LERP_SPEED * delta);
+          }
+        }
+      }
+    }
+    
+    // Apply hover effect
+    if (this.hoveredTree && this.hoveredTree !== this.selectedTree) {
+      const materials = this.treeFoliageMaterials.get(this.hoveredTree);
+      
+      if (materials) {
+        const targetEmissive = new THREE.Color(HOVER_EMISSIVE);
+        for (const mat of materials) {
+          mat.emissive.lerp(targetEmissive, HOVER_LERP_SPEED * delta);
+        }
+      }
+    }
+  }
+
+  /**
+   * Update near-range hints for trees within GATHER_RANGE (subtle pulsing emissive)
+   */
+  private updateNearbyHints(delta: number): void {
+    const time = Date.now() * 0.001;
+    const pulseAmount = (Math.sin(time * 2) * 0.5 + 0.5) * 0.3; // Gentle pulse 0-0.3
+    
+    for (const tree of this.trees) {
+      if (!tree.isCollected && !this.isTreeHoveredOrSelected(tree)) {
+        const inRange = tree.canGather(GATHER_RANGE, this.mesh.position);
+        const materials = this.treeFoliageMaterials.get(tree);
+        const originalEmissive = this.treeOriginalEmissives.get(tree);
+        
+        if (materials && originalEmissive) {
+          if (inRange) {
+            // Subtle pulsing emissive for nearby trees
+            const baseColor = new THREE.Color(NEARBY_EMISSIVE);
+            const pulseColor = new THREE.Color(NEARBY_EMISSIVE).addScalar(pulseAmount * 0.5);
+            const targetEmissive = new THREE.Color().lerpColors(baseColor, pulseColor, pulseAmount);
+            
+            for (const mat of materials) {
+              mat.emissive.lerp(targetEmissive, NEARBY_LERP_SPEED * delta);
+            }
+          } else {
+            // Reset to original emissive when out of range
+            for (const mat of materials) {
+              mat.emissive.lerp(originalEmissive, NEARBY_LERP_SPEED * delta);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Check if tree is currently hovered or selected (skips normal effects)
+   */
+  private isTreeHoveredOrSelected(tree: TreeNode): boolean {
+    return tree === this.hoveredTree || tree === this.selectedTree;
   }
 
   update(delta: number): void {
@@ -118,6 +295,12 @@ export class Player {
         this.popupManager.showWoodGathered(nearbyTree.getWorldPosition(), this.camera);
       }
     }
+
+    // Update visual effects
+    this.updateHoverDetection();
+    this.updateSelectionHighlight(delta);
+    this.updateHoverHighlight(delta);
+    this.updateNearbyHints(delta);
   }
 
   getPosition(): THREE.Vector3 {
