@@ -37,7 +37,7 @@ class Game {
     void audio;
 
     this.popupManager = new PopupManager();
-    this.hud = new HUD(inventory, this.world.getTribesman());
+    this.hud = new HUD(inventory, this.world.getTribesman(), this.world.getStockpile());
 
     const threeCamera = this.renderer.getCamera();
     this.camera = new Camera(threeCamera, this.input);
