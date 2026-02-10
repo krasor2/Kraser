@@ -306,23 +306,22 @@ export class Tribesman {
       return;
     }
 
-    const myPos = this.getPosition();
-    const stockpilePos = this.stockpile.getWorldPosition();
-    const direction = new THREE.Vector3().subVectors(stockpilePos, myPos);
-    direction.y = 0;
-    const distance = direction.length();
+    // Use mesh.position for consistent 2D XZ distance
+    const dx = this.stockpile.getWorldPosition().x - this.mesh.position.x;
+    const dz = this.stockpile.getWorldPosition().z - this.mesh.position.z;
+    const distance = Math.hypot(dx, dz);
 
     if (distance < this.stockpileRange) {
       // Reached stockpile
       this.state = 'Deposit';
     } else {
       // Move toward stockpile
-      direction.normalize();
-      this.mesh.position.x += direction.x * this.moveSpeed * delta;
-      this.mesh.position.z += direction.z * this.moveSpeed * delta;
+      this.mesh.position.x += dx * this.moveSpeed * delta;
+      this.mesh.position.z += dz * this.moveSpeed * delta;
       this.mesh.position.y = this.terrain.getHeightAt(this.mesh.position.x, this.mesh.position.z);
 
       // Face stockpile
+      const stockpilePos = this.stockpile.getWorldPosition();
       this.mesh.lookAt(stockpilePos.x, this.mesh.position.y, stockpilePos.z);
     }
   }
