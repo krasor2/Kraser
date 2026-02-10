@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.0.3 - STEP 2: First Fun Loop
+
+### Added
+- Inventory system with wood counter
+- Tree resource nodes (cylinder trunk + cone foliage)
+- 20 trees spawn deterministically on terrain
+- HUD showing wood count (🪵 icon)
+- Popup feedback "+1 🪵" when gathering
+- WebAudio plink sound on gather
+- E key interaction to gather trees
+- Player bounds clamping (prevents leaving terrain)
+
+### Changed
+- Player now includes tree gathering and bounds logic
+- Camera referenced for popup 3D-to-2D projection
+
+### Technical
+- New modules: inventory.ts, audio/audio.ts, game/resources/tree.ts, ui/hud.ts, ui/popup.ts
+- Simple seeded pseudo-random for tree placement
+- DOM-based lightweight UI overlay
+
 ## v0.0.2 - STEP 1: Terrain + Grounding
 
 ### Added

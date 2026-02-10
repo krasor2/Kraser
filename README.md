@@ -19,6 +19,7 @@ npm run build
 
 - **WASD** or **Arrow Keys**: Move player
 - **Mouse Wheel**: Zoom in/out
+- **E**: Gather wood from nearby trees
 - **R**: Reset player position
 
 ## Project Structure
