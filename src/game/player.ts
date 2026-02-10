@@ -34,6 +34,7 @@ export class Player {
   private radialMenu?: RadialMenu;
   private camera: THREE.Camera;
   private tribesman?: Tribesman;
+  private miner?: Tribesman;
 
   // Selection state (still tree-specific for now, could be generic later)
   private selectedTree: TreeNode | null = null;
@@ -56,7 +57,7 @@ export class Player {
   // Toggle range for L key
   private readonly TOGGLE_RANGE = 3.5;
 
-  constructor(scene: THREE.Scene, input: Input, groundY: number, terrain: Terrain, terrainSize: number = 50, trees: TreeNode[] = [], stones: StoneNode[] = [], popupManager?: PopupManager, camera?: THREE.Camera, canvas?: HTMLCanvasElement, tribesman?: Tribesman) {
+  constructor(scene: THREE.Scene, input: Input, groundY: number, terrain: Terrain, terrainSize: number = 50, trees: TreeNode[] = [], stones: StoneNode[] = [], popupManager?: PopupManager, camera?: THREE.Camera, canvas?: HTMLCanvasElement, tribesman?: Tribesman, miner?: Tribesman) {
     this.input = input;
     this.terrain = terrain;
     this.terrainSize = terrainSize;
@@ -66,6 +67,7 @@ export class Player {
     this.camera = camera || new THREE.Camera();
     this.canvas = canvas || document.createElement('canvas');
     this.tribesman = tribesman;
+    this.miner = miner;
 
     // Setup radial menu if canvas is provided
     if (this.canvas) {
@@ -339,11 +341,36 @@ export class Player {
     this.updateHoverHighlight(delta);
     this.updateNearbyHints(delta);
 
-    // L key - toggle tribesman job (edge-triggered)
-    if (this.tribesman && this.input.isPressedJustNow('KeyL')) {
-      const dist = this.mesh.position.distanceTo(this.tribesman.getPosition());
-      if (dist < this.TOGGLE_RANGE) {
-        this.tribesman.toggleJob();
+    // L key - toggle nearest worker (edge-triggered)
+    // Find nearest worker within range and toggle only that one
+    if (this.input.isPressedJustNow('KeyL')) {
+      const playerPos = this.mesh.position;
+      let nearestWorker: Tribesman | null = null;
+      let nearestDist = Infinity;
+
+      // Check tribesman
+      if (this.tribesman) {
+        const workerPos = this.tribesman.getPosition();
+        const dist = Math.hypot(playerPos.x - workerPos.x, playerPos.z - workerPos.z);
+        if (dist < this.TOGGLE_RANGE && dist < nearestDist) {
+          nearestWorker = this.tribesman;
+          nearestDist = dist;
+        }
+      }
+
+      // Check miner
+      if (this.miner) {
+        const workerPos = this.miner.getPosition();
+        const dist = Math.hypot(playerPos.x - workerPos.x, playerPos.z - workerPos.z);
+        if (dist < this.TOGGLE_RANGE && dist < nearestDist) {
+          nearestWorker = this.miner;
+          nearestDist = dist;
+        }
+      }
+
+      // Toggle the nearest worker if one is in range
+      if (nearestWorker) {
+        nearestWorker.toggleJob();
       }
     }
   }

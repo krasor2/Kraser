@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Gatherable } from '../resources/gatherable';
+import { Gatherable, ResourceType } from '../resources/gatherable';
 import { Terrain } from '../terrain';
 import { Stockpile } from './stockpile';
 
@@ -9,15 +9,15 @@ import { Stockpile } from './stockpile';
 export type TribesmanState = 'Idle' | 'GoToTarget' | 'Gather' | 'GoToStockpile' | 'Deposit';
 
 /**
- * Tribesman - NPC that performs lumberjack job
- * Operates on Gatherable[] with resourceType === "wood" filter
+ * Tribesman - NPC worker that gathers resources
+ * Uses targetResourceType to determine what to gather (wood or stone)
  */
 export class Tribesman {
   private mesh: THREE.Group;
   private getGatherables: () => Gatherable[];
   private stockpile: Stockpile;
   private terrain: Terrain;
-
+  
   // FSM State
   private state: TribesmanState = 'Idle';
   private jobActive: boolean = false;
@@ -34,6 +34,9 @@ export class Tribesman {
   private gatherTimer: number = 0;
   private readonly GATHER_DURATION: number = 1.0; // seconds
 
+  // Job type - determines what this worker gathers
+  readonly targetResourceType: ResourceType;
+
   // Temp vectors
   private tmpVec: THREE.Vector3 = new THREE.Vector3();
 
@@ -41,18 +44,21 @@ export class Tribesman {
     getGatherables: () => Gatherable[],
     stockpile: Stockpile,
     terrain: Terrain,
-    position: { x: number; z: number }
+    position: { x: number, z: number },
+    targetResourceType: ResourceType
   ) {
     this.getGatherables = getGatherables;
     this.stockpile = stockpile;
     this.terrain = terrain;
-    this.mesh = this.createTribesmanMesh(position.x, position.z);
+    this.targetResourceType = targetResourceType;
+    this.mesh = this.createTribesmanMesh(position.x, position.z, targetResourceType);
   }
 
   /**
    * Create the tribesman mesh (simple humanoid figure)
+   * Hat color indicates job type: brown for lumberjack, gray for miner
    */
-  private createTribesmanMesh(x: number, z: number): THREE.Group {
+  private createTribesmanMesh(x: number, z: number, targetResourceType: ResourceType): THREE.Group {
     const group = new THREE.Group();
 
     const terrainHeight = this.terrain.getHeightAt(x, z);
@@ -80,29 +86,16 @@ export class Tribesman {
     head.castShadow = true;
     group.add(head);
 
-    // Hat (cone - lumberjack style)
+    // Hat (cone) - color based on job type
     const hatGeometry = new THREE.ConeGeometry(0.3, 0.3, 8);
+    const hatColor = targetResourceType === 'wood' ? 0x8B4513 : 0x4A4A4A; // Brown for lumberjack, gray for miner
     const hatMaterial = new THREE.MeshStandardMaterial({
-      color: 0x8B4513, // Brown
+      color: hatColor,
       roughness: 0.9
     });
     const hat = new THREE.Mesh(hatGeometry, hatMaterial);
     hat.position.y = 1.6;
     group.add(hat);
-
-    // Axe (simple representation)
-    const axeHandleGeometry = new THREE.BoxGeometry(0.08, 0.6, 0.08);
-    const axeHandleMaterial = new THREE.MeshStandardMaterial({ color: 0xDEB887 });
-    const axeHandle = new THREE.Mesh(axeHandleGeometry, axeHandleMaterial);
-    axeHandle.position.set(0.4, 0.8, 0);
-    axeHandle.rotation.z = Math.PI / 4;
-    group.add(axeHandle);
-
-    const axeBladeGeometry = new THREE.BoxGeometry(0.15, 0.2, 0.08);
-    const axeBladeMaterial = new THREE.MeshStandardMaterial({ color: 0x708090 });
-    const axeBlade = new THREE.Mesh(axeBladeGeometry, axeBladeMaterial);
-    axeBlade.position.set(0.55, 1.05, 0);
-    group.add(axeBlade);
 
     group.position.set(x, terrainHeight, z);
     return group;
@@ -141,6 +134,13 @@ export class Tribesman {
   }
 
   /**
+   * Get job name for UI display
+   */
+  getJobName(): string {
+    return this.targetResourceType === 'wood' ? 'Lumberjack' : 'Miner';
+  }
+
+  /**
    * Get tribesman mesh
    */
   getMesh(): THREE.Group {
@@ -157,16 +157,16 @@ export class Tribesman {
   }
 
   /**
-   * Find nearest uncollected wood gatherable
+   * Find nearest uncollected gatherable of target resource type
    */
-  private findNearestWoodGatherable(): Gatherable | null {
+  private findNearestGatherable(): Gatherable | null {
     const gatherables = this.getGatherables();
     let nearest: Gatherable | null = null;
     let minDist = Infinity;
     const myPos = this.getPosition();
 
     for (const g of gatherables) {
-      if (g.resourceType === 'wood' && !g.isCollected) {
+      if (g.resourceType === this.targetResourceType && !g.isCollected) {
         const dx = myPos.x - g.getWorldPosition().x;
         const dz = myPos.z - g.getWorldPosition().z;
         const dist = Math.hypot(dx, dz);
@@ -210,7 +210,7 @@ export class Tribesman {
     if (!this.jobActive) return;
 
     // Try to find a target
-    const target = this.findNearestWoodGatherable();
+    const target = this.findNearestGatherable();
     if (target) {
       this.targetGatherable = target;
       this.state = 'GoToTarget';
@@ -229,7 +229,7 @@ export class Tribesman {
 
     // Re-check if target is still valid
     if (!this.targetGatherable || this.targetGatherable.isCollected) {
-      this.targetGatherable = this.findNearestWoodGatherable();
+      this.targetGatherable = this.findNearestGatherable();
       if (!this.targetGatherable) {
         this.state = 'Idle';
         return;

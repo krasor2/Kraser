@@ -37,7 +37,7 @@ class Game {
     void audio;
 
     this.popupManager = new PopupManager();
-    this.hud = new HUD(inventory, this.world.getTribesman(), this.world.getStockpile());
+    this.hud = new HUD(inventory, this.world.getTribesman(), this.world.getMiner(), this.world.getStockpile());
 
     const threeCamera = this.renderer.getCamera();
     this.camera = new Camera(threeCamera, this.input);
@@ -52,7 +52,8 @@ class Game {
       this.popupManager,
       threeCamera,
       this.renderer.getCanvas(),
-      this.world.getTribesman()
+      this.world.getTribesman(),
+      this.world.getMiner()
     );
 
     this.loop.start((delta) => this.update(delta));
@@ -66,8 +67,14 @@ class Game {
     if (tribesman) {
       tribesman.update(delta);
     }
+    
+    // Update miner NPC
+    const miner = this.world.getMiner();
+    if (miner) {
+      miner.update(delta);
+    }
 
-    // Update HUD (tribesman status polling)
+    // Update HUD (tribesman and miner status polling)
     this.hud.update();
 
     const playerPosition = this.player.getPosition();

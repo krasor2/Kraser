@@ -12,6 +12,11 @@ export type GatherResult = {
 };
 
 /**
+ * ResourceType - Type-safe resource identifiers
+ */
+export type ResourceType = 'wood' | 'stone';
+
+/**
  * Gatherable - Interface for all resources that can be gathered
  * Implementing this interface allows automatic integration with RadialMenu and Player
  */
