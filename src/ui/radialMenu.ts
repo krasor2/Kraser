@@ -40,9 +40,8 @@ export class RadialMenu {
   private selectedWedge: number = -1; // -1 = none, 0-2 for wedges
   private activePointerId: number | null = null;
   
-  // Wedge visual elements
-  private wedgeElements: HTMLElement[] = [];
-  private wedgeLabels: HTMLElement[] = [];
+  // Action visual elements
+  private actionElements: HTMLElement[] = [];
 
   // Stable DOM listener references
   private readonly onPointerDown = (event: PointerEvent): void => this.handlePointerDown(event);
@@ -104,35 +103,34 @@ export class RadialMenu {
       pointer-events: none;
     `;
 
-    // Create wedge elements for visual pie chart
-    for (let i = 0; i < 3; i++) {
-      const wedge = document.createElement('div');
-      wedge.className = 'radial-menu-wedge';
-      wedge.style.cssText = `
+    // Create action icon elements (replaces wedge-based highlighting)
+    const actionIcons = [
+      { action: 'gather', icon: '🪵', position: { x: MENU_RADIUS, y: MENU_RADIUS - 34 } },
+      { action: 'inspect', icon: 'ℹ️', position: { x: MENU_RADIUS, y: MENU_RADIUS + 24 } },
+      { action: 'cancel', icon: '✖', position: { x: MENU_RADIUS + 34, y: MENU_RADIUS } },
+    ];
+    
+    for (const action of actionIcons) {
+      const actionEl = document.createElement('div');
+      actionEl.className = 'radial-action';
+      actionEl.dataset.action = action.action;
+      actionEl.textContent = action.icon;
+      actionEl.style.cssText = `
         position: absolute;
-        top: 50%;
-        left: 50%;
-        width: 0;
-        height: 0;
-        transform-origin: 0 0;
+        left: ${action.position.x - 20}px;
+        top: ${action.position.y - 20}px;
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 20px;
+        transition: all 0.15s ease;
         pointer-events: none;
       `;
-      
-      const label = document.createElement('div');
-      label.className = 'radial-menu-label';
-      label.style.cssText = `
-        position: absolute;
-        color: white;
-        font-size: 14px;
-        pointer-events: none;
-        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
-        user-select: none;
-      `;
-      
-      this.wedgeElements.push(wedge);
-      this.wedgeLabels.push(label);
-      menu.appendChild(wedge);
-      menu.appendChild(label);
+      this.actionElements.push(actionEl);
+      menu.appendChild(actionEl);
     }
 
     // Center indicator
@@ -312,63 +310,19 @@ export class RadialMenu {
       this.menu.style.opacity = '1';
       this.menu.style.transform = 'scale(1)';
     });
-
-    // Draw wedges
-    this.drawWedges();
   }
 
   /**
-   * Draw pie chart wedges
-   */
-  private drawWedges(): void {
-    const wedgeLabels = ['🪵', 'ℹ️', '✖'];
-    const wedgeStartAnglesDeg = [-120, 60, -30]; // Up, Down, Right centers at -90, +90, 0
-    const labelPositions = [
-      { x: MENU_RADIUS, y: MENU_RADIUS - 34 }, // Up
-      { x: MENU_RADIUS, y: MENU_RADIUS + 24 }, // Down
-      { x: MENU_RADIUS + 34, y: MENU_RADIUS - 4 } // Right
-    ];
-
-    for (let i = 0; i < 3; i++) {
-      const wedge = this.wedgeElements[i];
-      const label = this.wedgeLabels[i];
-      
-      // Draw wedge using conic gradient (selection color set in updateWedgeSelection)
-      wedge.style.background = this.getWedgeBackground(false);
-      
-      // Position and rotate wedge
-      wedge.style.width = `${MENU_RADIUS}px`;
-      wedge.style.height = `${MENU_RADIUS}px`;
-      wedge.style.transform = `translate(-50%, -50%) rotate(${wedgeStartAnglesDeg[i]}deg)`;
-      
-      // Position label
-      label.textContent = wedgeLabels[i];
-      label.style.left = `${labelPositions[i].x}px`;
-      label.style.top = `${labelPositions[i].y}px`;
-      label.style.transform = 'translate(-50%, -50%)';
-    }
-
-    this.updateWedgeSelection();
-  }
-
-  private getWedgeBackground(selected: boolean): string {
-    const activeColor = selected ? 'rgba(255, 200, 100, 0.4)' : 'rgba(255, 255, 255, 0.05)';
-    return `conic-gradient(
-      transparent 0deg,
-      transparent ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
-      ${activeColor} ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
-      ${activeColor} ${WEDGE_ANGLE * 180 / Math.PI}deg,
-      transparent ${WEDGE_ANGLE * 180 / Math.PI}deg
-    )`;
-  }
-
-  /**
-   * Update visual wedge selection
+   * Update action icon selection highlighting
    */
   private updateWedgeSelection(): void {
     for (let i = 0; i < 3; i++) {
-      const wedge = this.wedgeElements[i];
-      wedge.style.background = this.getWedgeBackground(i === this.selectedWedge);
+      const actionEl = this.actionElements[i];
+      if (i === this.selectedWedge) {
+        actionEl.classList.add('selected');
+      } else {
+        actionEl.classList.remove('selected');
+      }
     }
   }
 
