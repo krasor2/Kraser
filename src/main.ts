@@ -24,8 +24,9 @@ class Game {
     const scene = this.renderer.getScene();
     this.world = new World(scene);
 
-    const groundY = this.world.getGroundY();
-    this.player = new Player(scene, this.input, groundY);
+    const terrain = this.world.getTerrain();
+    const groundY = terrain.getHeightAt(0, 0);
+    this.player = new Player(scene, this.input, groundY, terrain);
 
     this.camera = new Camera(this.renderer.getCamera(), this.input);
 

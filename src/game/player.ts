@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Input } from '../engine/input';
+import { Terrain } from './terrain';
 
 export class Player {
   private mesh: THREE.Mesh;
@@ -7,13 +8,13 @@ export class Player {
   private acceleration: number = 15;
   private maxSpeed: number = 8;
   private friction: number = 10;
-  private groundY: number = 1;
   private input: Input;
+  private terrain: Terrain;
   private startPosition: THREE.Vector3;
 
-  constructor(scene: THREE.Scene, input: Input, groundY: number) {
+  constructor(scene: THREE.Scene, input: Input, groundY: number, terrain: Terrain) {
     this.input = input;
-    this.groundY = groundY;
+    this.terrain = terrain;
 
     const geometry = new THREE.BoxGeometry(1, 2, 1);
     const material = new THREE.MeshStandardMaterial({
@@ -23,7 +24,7 @@ export class Player {
     });
 
     this.mesh = new THREE.Mesh(geometry, material);
-    this.mesh.position.set(0, this.groundY, 0);
+    this.mesh.position.set(0, groundY, 0);
     this.mesh.castShadow = true;
     this.startPosition = this.mesh.position.clone();
 
@@ -68,7 +69,7 @@ export class Player {
       this.velocity.set(0, 0, 0);
     }
 
-    this.mesh.position.y = this.groundY;
+    this.mesh.position.y = this.terrain.getHeightAt(this.mesh.position.x, this.mesh.position.z) + 1;
   }
 
   getPosition(): THREE.Vector3 {

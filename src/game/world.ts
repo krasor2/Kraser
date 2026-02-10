@@ -1,33 +1,25 @@
 import * as THREE from 'three';
+import { Terrain } from './terrain';
 
 export class World {
   private scene: THREE.Scene;
-  private ground!: THREE.Mesh;
-  private grid!: THREE.GridHelper;
+  private terrain!: Terrain;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-    this.createGround();
+    this.createTerrain();
     this.createLighting();
   }
 
-  private createGround(): void {
-    const geometry = new THREE.PlaneGeometry(50, 50);
-    const material = new THREE.MeshStandardMaterial({
-      color: 0x3a5f0b,
-      roughness: 0.8,
-      metalness: 0.2
+  private createTerrain(): void {
+    this.terrain = new Terrain({
+      seed: 12345,
+      amplitude: 3,
+      frequency: 0.1,
+      size: 50,
+      resolution: 64
     });
-
-    this.ground = new THREE.Mesh(geometry, material);
-    this.ground.rotation.x = -Math.PI / 2;
-    this.ground.receiveShadow = true;
-    this.scene.add(this.ground);
-
-    this.grid = new THREE.GridHelper(50, 50, 0x000000, 0x000000);
-    this.grid.material.opacity = 0.1;
-    this.grid.material.transparent = true;
-    this.scene.add(this.grid);
+    this.scene.add(this.terrain.getMesh());
   }
 
   private createLighting(): void {
@@ -48,7 +40,7 @@ export class World {
     this.scene.add(directional);
   }
 
-  getGroundY(): number {
-    return 0;
+  getTerrain(): Terrain {
+    return this.terrain;
   }
 }

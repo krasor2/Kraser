@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.0.2 - STEP 1: Terrain + Grounding
+
+### Added
+- Procedural heightmap terrain mesh with seeded noise
+- Terrain settings: seed (12345), amplitude (3), frequency (0.1), size (50), resolution (64)
+- terrain.getHeightAt(x, z) function for height queries
+- Deterministic terrain generation (same seed = same terrain)
+
+### Changed
+- Flat ground replaced with procedural terrain
+- Player now follows terrain height (no falling/hovering)
+- Camera follows player smoothly with varying Y position
+
+### Technical
+- New Terrain class in src/game/terrain.ts
+- Simple seeded pseudo-random noise function (no external dependencies)
+- Proper vertex normals for correct lighting
+
 ## v0.0.1 - STEP 0: Vertical Slice Foundation
 
 ### Added
