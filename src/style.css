@@ -42,12 +42,3 @@ canvas {
   font-size: 20px;
 }
 
-/* Radial Menu Button Styles */
-#radial-menu button {
-  outline: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-#radial-menu button:active {
-  transform: scale(0.95) !important;
-}

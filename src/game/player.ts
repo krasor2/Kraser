@@ -38,6 +38,9 @@ export class Player {
   
   // Hover state
   private hoveredTree: TreeNode | null = null;
+
+  // Stable DOM listener references
+  private readonly onCanvasMouseMove = (event: MouseEvent): void => this.onMouseMove(event);
   
   // Visual state tracking for trees
   private treeOriginalScales: Map<TreeNode, THREE.Vector3> = new Map();
@@ -55,15 +58,15 @@ export class Player {
     
     // Setup radial menu if canvas is provided
     if (this.canvas) {
-      this.radialMenu = new RadialMenu(this.camera, this.canvas);
+      this.radialMenu = new RadialMenu(this.camera, this.canvas, {
+        getTrees: () => this.trees,
+        getPlayerPosition: () => this.mesh.position
+      });
       this.setupRadialMenuCallbacks();
     }
-    
-    // Setup click/tap selection
-    this.canvas.addEventListener('pointerdown', (event) => this.onPointerDown(event));
-    
+
     // Setup hover detection
-    this.canvas.addEventListener('mousemove', (event) => this.onMouseMove(event));
+    this.canvas.addEventListener('mousemove', this.onCanvasMouseMove);
 
     // Initialize tree visual state
     this.initializeTreeVisualState();
@@ -350,48 +353,6 @@ export class Player {
   }
 
   /**
-   * Handle pointer down event for tree selection
-   */
-  private onPointerDown(event: PointerEvent): void {
-    // Calculate mouse position in normalized device coordinates (-1 to +1)
-    const rect = this.canvas.getBoundingClientRect();
-    this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
-    // Update raycaster with camera and mouse position
-    this.raycaster.setFromCamera(this.mouse, this.camera);
-
-    // Collect all tree meshes for raycasting
-    const treeMeshes: THREE.Object3D[] = [];
-    for (const tree of this.trees) {
-      if (!tree.isCollected) {
-        treeMeshes.push(tree.getMesh());
-      }
-    }
-
-    // Raycast against tree meshes
-    const intersects = this.raycaster.intersectObjects(treeMeshes, true);
-    
-    if (intersects.length > 0) {
-      // Find which TreeNode owns the clicked mesh
-      const clickedObject = intersects[0].object;
-      
-      for (const tree of this.trees) {
-        if (!tree.isCollected && this.isMeshChildOf(tree.getMesh(), clickedObject)) {
-          // Check if player is within gather range
-          if (tree.canGather(GATHER_RANGE, this.mesh.position)) {
-            // Radial menu will handle the gesture on pointerdown
-            // Pass trees and player position to canvas for radial menu access
-            (this.canvas as any)._trees = this.trees;
-            (this.canvas as any)._playerPosition = this.mesh.position.clone();
-          }
-          break;
-        }
-      }
-    }
-  }
-
-  /**
    * Check if object is a child of parent (including nested children)
    */
   private isMeshChildOf(parent: THREE.Object3D, child: THREE.Object3D): boolean {
@@ -416,8 +377,7 @@ export class Player {
    * Destroy the player and clean up resources
    */
   destroy(): void {
-    this.canvas.removeEventListener('pointerdown', this.onPointerDown.bind(this));
-    this.canvas.removeEventListener('mousemove', this.onMouseMove.bind(this));
+    this.canvas.removeEventListener('mousemove', this.onCanvasMouseMove);
     this.radialMenu?.destroy();
   }
 }

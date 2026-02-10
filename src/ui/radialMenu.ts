@@ -17,39 +17,57 @@ import { audio } from '../audio/audio';
 const DEADZONE_PX = 12;           // pixels to move before menu appears
 const WEDGE_ANGLE = Math.PI / 3;  // 60° per wedge, 3 wedges total
 const MENU_RADIUS = 60;           // radius of the menu for visual purposes
+const MENU_VERTICAL_OFFSET = 90;  // move menu clearly above gesture origin
+const MENU_EDGE_PADDING = 8;
+
+type RadialMenuDependencies = {
+  getTrees: () => TreeNode[];
+  getPlayerPosition: () => THREE.Vector3;
+};
 
 export class RadialMenu {
   private container: HTMLElement;
   private menu: HTMLElement;
   private camera: THREE.Camera;
   private canvas: HTMLCanvasElement;
+  private getTrees: () => TreeNode[];
+  private getPlayerPosition: () => THREE.Vector3;
   
   // Gesture State Machine
   private gestureState: 'idle' | 'gesture' | 'visible' = 'idle';
   private gestureStart: { x: number; y: number } | null = null;
   private gestureTree: TreeNode | null = null;
   private selectedWedge: number = -1; // -1 = none, 0-2 for wedges
+  private activePointerId: number | null = null;
   
   // Wedge visual elements
   private wedgeElements: HTMLElement[] = [];
   private wedgeLabels: HTMLElement[] = [];
+
+  // Stable DOM listener references
+  private readonly onPointerDown = (event: PointerEvent): void => this.handlePointerDown(event);
+  private readonly onPointerMove = (event: PointerEvent): void => this.handlePointerMove(event);
+  private readonly onPointerUp = (event: PointerEvent): void => this.endGesture(event, true);
+  private readonly onPointerCancel = (event: PointerEvent): void => this.endGesture(event, false);
   
   // Callbacks
   private onGather?: (tree: TreeNode) => void;
   private onInspect?: (tree: TreeNode) => void;
 
-  constructor(camera: THREE.Camera, canvas: HTMLCanvasElement) {
+  constructor(camera: THREE.Camera, canvas: HTMLCanvasElement, dependencies: RadialMenuDependencies) {
     this.camera = camera;
     this.canvas = canvas;
+    this.getTrees = dependencies.getTrees;
+    this.getPlayerPosition = dependencies.getPlayerPosition;
     this.container = this.createContainer();
     this.menu = this.createMenu();
     
     // Add gesture event listeners to canvas
-    this.canvas.addEventListener('pointerdown', this.handlePointerDown.bind(this));
-    this.canvas.addEventListener('pointermove', this.handlePointerMove.bind(this));
-    this.canvas.addEventListener('pointerup', this.handlePointerUp.bind(this));
-    this.canvas.addEventListener('pointercancel', this.handlePointerUp.bind(this));
-    this.canvas.addEventListener('pointerleave', this.handlePointerUp.bind(this));
+    this.canvas.addEventListener('pointerdown', this.onPointerDown);
+    this.canvas.addEventListener('pointermove', this.onPointerMove);
+    this.canvas.addEventListener('pointerup', this.onPointerUp);
+    this.canvas.addEventListener('pointercancel', this.onPointerCancel);
+    this.canvas.addEventListener('pointerleave', this.onPointerCancel);
   }
 
   private createContainer(): HTMLElement {
@@ -140,6 +158,10 @@ export class RadialMenu {
    * Handle pointer down - start gesture if on valid tree
    */
   private handlePointerDown(event: PointerEvent): void {
+    if (event.button !== 0 || this.gestureState !== 'idle') {
+      return;
+    }
+
     // Calculate mouse position in normalized device coordinates
     const rect = this.canvas.getBoundingClientRect();
     const mouse = new THREE.Vector2(
@@ -152,8 +174,7 @@ export class RadialMenu {
     raycaster.setFromCamera(mouse, this.camera);
 
     const treeMeshes: THREE.Object3D[] = [];
-    // Get trees from canvas data (set by player)
-    const trees: TreeNode[] = (this.canvas as any)._trees || [];
+    const trees: TreeNode[] = this.getTrees();
     
     for (const tree of trees) {
       if (!tree.isCollected) {
@@ -169,16 +190,19 @@ export class RadialMenu {
       for (const tree of trees) {
         if (!tree.isCollected && this.isMeshChildOf(tree.getMesh(), clickedObject)) {
           // Check if player is within gather range
-          const playerPos = (this.canvas as any)._playerPosition || new THREE.Vector3();
+          const playerPos = this.getPlayerPosition();
           if (tree.canGather(GATHER_RANGE, playerPos)) {
             // Start gesture
             this.gestureState = 'gesture';
             this.gestureStart = { x: event.clientX, y: event.clientY };
             this.gestureTree = tree;
             this.selectedWedge = -1;
+            this.activePointerId = event.pointerId;
             
             // Capture pointer to track outside canvas
-            this.canvas.setPointerCapture(event.pointerId);
+            if (!this.canvas.hasPointerCapture(event.pointerId)) {
+              this.canvas.setPointerCapture(event.pointerId);
+            }
           }
           break;
         }
@@ -190,6 +214,10 @@ export class RadialMenu {
    * Handle pointer move - track gesture and update wedge selection
    */
   private handlePointerMove(event: PointerEvent): void {
+    if (this.activePointerId !== null && event.pointerId !== this.activePointerId) {
+      return;
+    }
+
     if (this.gestureState === 'idle' || !this.gestureStart) {
       return;
     }
@@ -208,22 +236,30 @@ export class RadialMenu {
     }
 
     if (this.gestureState === 'visible') {
-      // Calculate angle from start position
-      const angle = Math.atan2(dy, dx);
-      this.selectedWedge = this.getWedgeFromAngle(angle);
+      // Explicit directional mapping
+      this.selectedWedge = this.getWedgeFromDirection(dx, dy);
       this.updateWedgeSelection();
     }
   }
 
   /**
-   * Handle pointer up - execute action or cancel
+   * Finalize gesture on pointer up/cancel/leave
    */
-  private handlePointerUp(event: PointerEvent): void {
+  private endGesture(event: PointerEvent, executeSelection: boolean): void {
+    if (this.activePointerId !== null && event.pointerId !== this.activePointerId) {
+      return;
+    }
+
     if (this.gestureState === 'idle') {
       return;
     }
 
-    if (this.gestureState === 'visible' && this.selectedWedge >= 0) {
+    // Release pointer capture before state reset
+    if (this.activePointerId !== null && this.canvas.hasPointerCapture(this.activePointerId)) {
+      this.canvas.releasePointerCapture(this.activePointerId);
+    }
+
+    if (executeSelection && this.gestureState === 'visible' && this.selectedWedge >= 0) {
       // Execute action based on selected wedge
       this.executeWedgeAction(this.selectedWedge);
     }
@@ -231,24 +267,26 @@ export class RadialMenu {
     // Always close menu and reset state
     this.hide();
     this.resetGesture();
-
-    // Release pointer capture
-    if (this.gestureStart) {
-      this.canvas.releasePointerCapture(event.pointerId);
-    }
   }
 
   /**
-   * Calculate wedge index from angle
-   * Wedge 0 (Top, -90°): Gather
-   * Wedge 1 (Bottom, +90°): Inspect
-   * Wedge 2 (Right, 0°): Close
+   * Explicit directional mapping without modulo sectors.
+   * Up => Gather, Down => Inspect, Right => Cancel
    */
-  private getWedgeFromAngle(angle: number): number {
-    // Normalize angle to 0-2π, offset so 0 is at top (-π/2)
-    let normalized = angle - Math.PI / 2;
-    if (normalized < 0) normalized += Math.PI * 2;
-    return Math.floor(normalized / WEDGE_ANGLE) % 3;
+  private getWedgeFromDirection(dx: number, dy: number): number {
+    const angle = Math.atan2(dy, dx);
+
+    // Right-facing cone (±60°)
+    if (angle >= -Math.PI / 3 && angle <= Math.PI / 3) {
+      return 2;
+    }
+
+    // Remaining half-plane split into Up / Down
+    if (angle < -Math.PI / 3) {
+      return 0;
+    }
+
+    return 1;
   }
 
   /**
@@ -257,9 +295,16 @@ export class RadialMenu {
   private showMenuAt(screenX: number, screenY: number): void {
     audio.playMenuOpen();
     
-    // Position menu centered at start position (slightly above for better visibility)
-    this.menu.style.left = `${screenX - MENU_RADIUS}px`;
-    this.menu.style.top = `${screenY - MENU_RADIUS - 10}px`;
+    // Position menu anchored to gesture start, but clearly above the tree/object
+    const unclampedLeft = screenX - MENU_RADIUS;
+    const unclampedTop = screenY - MENU_RADIUS - MENU_VERTICAL_OFFSET;
+    const maxLeft = window.innerWidth - MENU_RADIUS * 2 - MENU_EDGE_PADDING;
+    const maxTop = window.innerHeight - MENU_RADIUS * 2 - MENU_EDGE_PADDING;
+    const left = THREE.MathUtils.clamp(unclampedLeft, MENU_EDGE_PADDING, maxLeft);
+    const top = THREE.MathUtils.clamp(unclampedTop, MENU_EDGE_PADDING, maxTop);
+
+    this.menu.style.left = `${left}px`;
+    this.menu.style.top = `${top}px`;
     this.menu.style.display = 'block';
     
     // Trigger fade in
@@ -277,34 +322,44 @@ export class RadialMenu {
    */
   private drawWedges(): void {
     const wedgeLabels = ['🪵', 'ℹ️', '✖'];
+    const wedgeStartAnglesDeg = [-120, 60, -30]; // Up, Down, Right centers at -90, +90, 0
+    const labelPositions = [
+      { x: MENU_RADIUS, y: MENU_RADIUS - 34 }, // Up
+      { x: MENU_RADIUS, y: MENU_RADIUS + 24 }, // Down
+      { x: MENU_RADIUS + 34, y: MENU_RADIUS - 4 } // Right
+    ];
 
     for (let i = 0; i < 3; i++) {
       const wedge = this.wedgeElements[i];
       const label = this.wedgeLabels[i];
       
-      // Calculate rotation for each wedge
-      const rotation = (i * WEDGE_ANGLE * 180 / Math.PI) - 90;
-      
-      // Draw wedge using conic gradient
-      wedge.style.background = `conic-gradient(
-        transparent 0deg,
-        transparent ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
-        rgba(255, 255, 255, 0.05) ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
-        rgba(255, 255, 255, 0.05) ${WEDGE_ANGLE * 180 / Math.PI}deg,
-        transparent ${WEDGE_ANGLE * 180 / Math.PI}deg
-      )`;
+      // Draw wedge using conic gradient (selection color set in updateWedgeSelection)
+      wedge.style.background = this.getWedgeBackground(false);
       
       // Position and rotate wedge
       wedge.style.width = `${MENU_RADIUS}px`;
       wedge.style.height = `${MENU_RADIUS}px`;
-      wedge.style.transform = `translate(-50%, -50%) rotate(${rotation}deg)`;
+      wedge.style.transform = `translate(-50%, -50%) rotate(${wedgeStartAnglesDeg[i]}deg)`;
       
       // Position label
       label.textContent = wedgeLabels[i];
-      label.style.left = `${MENU_RADIUS + 20}px`;
-      label.style.top = `50%`;
-      label.style.transform = `translateY(-50%) rotate(${-rotation}deg)`;
+      label.style.left = `${labelPositions[i].x}px`;
+      label.style.top = `${labelPositions[i].y}px`;
+      label.style.transform = 'translate(-50%, -50%)';
     }
+
+    this.updateWedgeSelection();
+  }
+
+  private getWedgeBackground(selected: boolean): string {
+    const activeColor = selected ? 'rgba(255, 200, 100, 0.4)' : 'rgba(255, 255, 255, 0.05)';
+    return `conic-gradient(
+      transparent 0deg,
+      transparent ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
+      ${activeColor} ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
+      ${activeColor} ${WEDGE_ANGLE * 180 / Math.PI}deg,
+      transparent ${WEDGE_ANGLE * 180 / Math.PI}deg
+    )`;
   }
 
   /**
@@ -313,26 +368,7 @@ export class RadialMenu {
   private updateWedgeSelection(): void {
     for (let i = 0; i < 3; i++) {
       const wedge = this.wedgeElements[i];
-      
-      if (i === this.selectedWedge) {
-        // Highlight selected wedge
-        wedge.style.background = `conic-gradient(
-          transparent 0deg,
-          transparent ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
-          rgba(255, 200, 100, 0.4) ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
-          rgba(255, 200, 100, 0.4) ${WEDGE_ANGLE * 180 / Math.PI}deg,
-          transparent ${WEDGE_ANGLE * 180 / Math.PI}deg
-        )`;
-      } else {
-        // Reset to default
-        wedge.style.background = `conic-gradient(
-          transparent 0deg,
-          transparent ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
-          rgba(255, 255, 255, 0.05) ${WEDGE_ANGLE * 180 / Math.PI - 5}deg,
-          rgba(255, 255, 255, 0.05) ${WEDGE_ANGLE * 180 / Math.PI}deg,
-          transparent ${WEDGE_ANGLE * 180 / Math.PI}deg
-        )`;
-      }
+      wedge.style.background = this.getWedgeBackground(i === this.selectedWedge);
     }
   }
 
@@ -363,6 +399,7 @@ export class RadialMenu {
     this.gestureStart = null;
     this.gestureTree = null;
     this.selectedWedge = -1;
+    this.activePointerId = null;
   }
 
   /**
@@ -416,11 +453,16 @@ export class RadialMenu {
    * Destroy the radial menu and clean up
    */
   destroy(): void {
-    this.canvas.removeEventListener('pointerdown', this.handlePointerDown.bind(this));
-    this.canvas.removeEventListener('pointermove', this.handlePointerMove.bind(this));
-    this.canvas.removeEventListener('pointerup', this.handlePointerUp.bind(this));
-    this.canvas.removeEventListener('pointercancel', this.handlePointerUp.bind(this));
-    this.canvas.removeEventListener('pointerleave', this.handlePointerUp.bind(this));
+    if (this.activePointerId !== null && this.canvas.hasPointerCapture(this.activePointerId)) {
+      this.canvas.releasePointerCapture(this.activePointerId);
+    }
+
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.canvas.removeEventListener('pointermove', this.onPointerMove);
+    this.canvas.removeEventListener('pointerup', this.onPointerUp);
+    this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
+    this.canvas.removeEventListener('pointerleave', this.onPointerCancel);
+
     this.menu.remove();
     this.container.remove();
   }
