@@ -44,21 +44,33 @@ function noise(x: number, z: number, seed: number): number {
  * Procedural terrain class with seeded noise generation
  */
 export class Terrain {
-  private settings: TerrainSettings;
+  private readonly seed: number;
+  private readonly amplitude: number;
+  private readonly frequency: number;
+  private readonly size: number;
+  private readonly resolution: number;
   private mesh: THREE.Mesh;
 
   constructor(settings: Partial<TerrainSettings> = {}) {
-    this.settings = { ...DEFAULT_TERRAIN_SETTINGS, ...settings };
+    const fullSettings = { ...DEFAULT_TERRAIN_SETTINGS, ...settings };
+    this.seed = fullSettings.seed;
+    this.amplitude = fullSettings.amplitude;
+    this.frequency = fullSettings.frequency;
+    this.size = fullSettings.size;
+    this.resolution = fullSettings.resolution;
     this.mesh = this.createTerrainMesh();
+  }
+
+  public getSeed(): number {
+    return this.seed;
   }
 
   /**
    * Get terrain height at any (x, z) position using seeded noise
    */
   public getHeightAt(x: number, z: number): number {
-    const { amplitude, frequency, seed } = this.settings;
-    const height = noise(x * frequency, z * frequency, seed);
-    return height * amplitude;
+    const height = noise(x * this.frequency, z * this.frequency, this.seed);
+    return height * this.amplitude;
   }
 
   /**
@@ -80,10 +92,10 @@ export class Terrain {
     });
 
     const geometry = new THREE.PlaneGeometry(
-      this.settings.size,
-      this.settings.size,
-      this.settings.resolution,
-      this.settings.resolution
+      this.size,
+      this.size,
+      this.resolution,
+      this.resolution
     );
 
     // Modify vertex heights using seeded noise

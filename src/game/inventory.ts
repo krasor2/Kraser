@@ -4,12 +4,13 @@
 
 export interface InventoryState {
   wood: number;
+  stone: number;
 }
 
 export type InventoryCallback = (state: InventoryState) => void;
 
 export class Inventory {
-  private state: InventoryState = { wood: 0 };
+  private state: InventoryState = { wood: 0, stone: 0 };
   private callbacks: InventoryCallback[] = [];
 
   addWood(amount: number): void {
@@ -17,8 +18,17 @@ export class Inventory {
     this.notifyListeners();
   }
 
+  addStone(amount: number): void {
+    this.state.stone += amount;
+    this.notifyListeners();
+  }
+
   getWood(): number {
     return this.state.wood;
+  }
+
+  getStone(): number {
+    return this.state.stone;
   }
 
   getState(): InventoryState {

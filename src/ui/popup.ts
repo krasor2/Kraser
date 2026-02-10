@@ -92,6 +92,13 @@ export class PopupManager {
     this.showAtWorldPosition(worldPos, camera, '+1 🪵');
   }
 
+  /**
+   * Shows "+1 Stone" popup at world position
+   */
+  showStoneGathered(worldPos: THREE.Vector3, camera: THREE.Camera): void {
+    this.showAtWorldPosition(worldPos, camera, '+1 🪨');
+  }
+
   destroy(): void {
     this.container.remove();
   }

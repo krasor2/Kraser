@@ -47,6 +47,7 @@ class Game {
       terrain,
       50,
       this.world.getTrees(),
+      this.world.getStones(),
       this.popupManager,
       threeCamera,
       this.renderer.getCanvas()

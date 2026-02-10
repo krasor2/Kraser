@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Terrain } from '../terrain';
+import { Gatherable, GatherResult } from './gatherable';
 
 export const GATHER_RANGE = 2.0; // units
 
@@ -18,7 +19,7 @@ function seededRandom(x: number, z: number, seed: number): number {
 /**
  * Tree node that can be gathered by the player
  */
-export class TreeNode {
+export class TreeNode implements Gatherable {
   private mesh: THREE.Group;
   private isCollectedFlag: boolean = false;
   private tmpVec: THREE.Vector3 = new THREE.Vector3();
@@ -37,7 +38,7 @@ export class TreeNode {
     const terrainHeight = terrain.getHeightAt(x, z);
     
     // Use seeded random for variation based on x, z position
-    const rand = seededRandom(x, z, terrain['settings']?.seed ?? 12345);
+    const rand = seededRandom(x, z, terrain.getSeed());
     
     // Tree dimensions with variation
     const trunkHeight = 0.5 + rand * 0.5; // 0.5-1
@@ -95,10 +96,38 @@ export class TreeNode {
   }
 
   /**
-   * Mark tree as collected
+   * Get the gather range for this resource
    */
-  public gather(): void {
+  public get gatherRange(): number {
+    return GATHER_RANGE;
+  }
+
+  /**
+   * Get the resource type identifier
+   */
+  public get resourceType(): string {
+    return 'wood';
+  }
+
+  /**
+   * Get the amount of resource gathered
+   */
+  public get resourceAmount(): number {
+    return 1;
+  }
+
+  /**
+   * Mark tree as collected and return the gather result
+   */
+  public gather(): GatherResult {
     this.isCollectedFlag = true;
+    return {
+      resourceType: 'wood',
+      amount: 1,
+      position: this.getWorldPosition(),
+      gatherIcon: '🪵',
+      inspectText: 'Tree\nGives: Wood'
+    };
   }
 
   /**
@@ -125,6 +154,20 @@ export class TreeNode {
   }
 
   /**
+   * Get the emoji icon for radial menu gather action
+   */
+  public get gatherIcon(): string {
+    return '🪵';
+  }
+
+  /**
+   * Get the text shown when inspecting this resource
+   */
+  public get inspectText(): string {
+    return 'Tree\nGives: Wood';
+  }
+
+  /**
    * Remove mesh from parent (scene)
    */
   public removeFromScene(): void {
@@ -140,7 +183,7 @@ export class TreeNode {
 export function createTrees(terrain: Terrain, count: number): TreeNode[] {
   const trees: TreeNode[] = [];
   const terrainSize = 50;
-  const seed = terrain['settings']?.seed ?? 12345;
+  const seed = terrain.getSeed();
   
   for (let i = 0; i < count; i++) {
     // Use seeded random to determine x and z positions

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { Input } from '../engine/input';
 import { Terrain } from './terrain';
-import { TreeNode, GATHER_RANGE } from './resources/tree';
+import { TreeNode } from './resources/tree';
+import { StoneNode } from './resources/stone';
+import { Gatherable } from './resources/gatherable';
 import { inventory } from './inventory';
 import { audio } from '../audio/audio';
 import { PopupManager } from '../ui/popup';
@@ -26,32 +28,35 @@ export class Player {
   private startPosition: THREE.Vector3;
   private terrainSize: number;
   private trees: TreeNode[];
+  private stones: StoneNode[];
   private popupManager?: PopupManager;
   private radialMenu?: RadialMenu;
   private camera: THREE.Camera;
   
-  // Selection state
+  // Selection state (still tree-specific for now, could be generic later)
   private selectedTree: TreeNode | null = null;
   private raycaster: THREE.Raycaster = new THREE.Raycaster();
   private mouse: THREE.Vector2 = new THREE.Vector2();
   private canvas: HTMLCanvasElement;
   
-  // Hover state
-  private hoveredTree: TreeNode | null = null;
+  // Generic hover state - single Gatherable instead of per-type
+  private hoveredResource: Gatherable | null = null;
+
+  // Generic visual state tracking for all Gatherables
+  private originalMaterials: Map<Gatherable, THREE.MeshStandardMaterial[]> = new Map();
+  
+  // Tree-specific scale tracking (trees have scale effect, stones don't)
+  private treeOriginalScales: Map<TreeNode, THREE.Vector3> = new Map();
 
   // Stable DOM listener references
   private readonly onCanvasMouseMove = (event: MouseEvent): void => this.onMouseMove(event);
-  
-  // Visual state tracking for trees
-  private treeOriginalScales: Map<TreeNode, THREE.Vector3> = new Map();
-  private treeOriginalEmissives: Map<TreeNode, THREE.Color> = new Map();
-  private treeFoliageMaterials: Map<TreeNode, THREE.MeshStandardMaterial[]> = new Map();
 
-  constructor(scene: THREE.Scene, input: Input, groundY: number, terrain: Terrain, terrainSize: number = 50, trees: TreeNode[] = [], popupManager?: PopupManager, camera?: THREE.Camera, canvas?: HTMLCanvasElement) {
+  constructor(scene: THREE.Scene, input: Input, groundY: number, terrain: Terrain, terrainSize: number = 50, trees: TreeNode[] = [], stones: StoneNode[] = [], popupManager?: PopupManager, camera?: THREE.Camera, canvas?: HTMLCanvasElement) {
     this.input = input;
     this.terrain = terrain;
     this.terrainSize = terrainSize;
     this.trees = trees;
+    this.stones = stones;
     this.popupManager = popupManager;
     this.camera = camera || new THREE.Camera();
     this.canvas = canvas || document.createElement('canvas');
@@ -59,7 +64,7 @@ export class Player {
     // Setup radial menu if canvas is provided
     if (this.canvas) {
       this.radialMenu = new RadialMenu(this.camera, this.canvas, {
-        getTrees: () => this.trees,
+        getGatherables: () => [...this.trees, ...this.stones],
         getPlayerPosition: () => this.mesh.position
       });
       this.setupRadialMenuCallbacks();
@@ -68,8 +73,8 @@ export class Player {
     // Setup hover detection
     this.canvas.addEventListener('mousemove', this.onCanvasMouseMove);
 
-    // Initialize tree visual state
-    this.initializeTreeVisualState();
+    // Initialize visual state for all gatherables
+    this.initializeVisualState();
 
     const geometry = new THREE.BoxGeometry(1, 2, 1);
     const material = new THREE.MeshStandardMaterial({
@@ -87,26 +92,47 @@ export class Player {
   }
 
   /**
-   * Initialize visual state tracking for all trees
+   * Initialize visual state tracking for all gatherables (trees + stones)
    */
-  private initializeTreeVisualState(): void {
+  private initializeVisualState(): void {
+    // Process trees
     for (const tree of this.trees) {
       if (!tree.isCollected) {
         const mesh = tree.getMesh();
-        // Store original scale
         this.treeOriginalScales.set(tree, mesh.scale.clone());
         
-        // Find foliage materials (second child of the group is foliage)
-        const foliageMaterials: THREE.MeshStandardMaterial[] = [];
-        const foliage = mesh.children[1];
-        if (foliage && foliage instanceof THREE.Mesh && foliage.material instanceof THREE.MeshStandardMaterial) {
-          const originalEmissive = new THREE.Color(foliage.material.emissive);
-          this.treeOriginalEmissives.set(tree, originalEmissive.clone());
-          foliageMaterials.push(foliage.material);
+        // Find all MeshStandardMaterials via traverse
+        const materials = this.findMaterials(mesh);
+        if (materials.length > 0) {
+          this.originalMaterials.set(tree, materials);
         }
-        this.treeFoliageMaterials.set(tree, foliageMaterials);
       }
     }
+    
+    // Process stones
+    for (const stone of this.stones) {
+      if (!stone.isCollected) {
+        const mesh = stone.getMesh();
+        // Find all MeshStandardMaterials via traverse
+        const materials = this.findMaterials(mesh);
+        if (materials.length > 0) {
+          this.originalMaterials.set(stone, materials);
+        }
+      }
+    }
+  }
+
+  /**
+   * Find all MeshStandardMaterials in a mesh hierarchy via traverse
+   */
+  private findMaterials(mesh: THREE.Object3D): THREE.MeshStandardMaterial[] {
+    const materials: THREE.MeshStandardMaterial[] = [];
+    mesh.traverse((child) => {
+      if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial) {
+        materials.push(child.material);
+      }
+    });
+    return materials;
   }
 
   /**
@@ -119,45 +145,52 @@ export class Player {
   }
 
   /**
-   * Update hover detection using raycaster
+   * Get all uncollected gatherables as a flat array
+   */
+  private getGatherables(): Gatherable[] {
+    return [...this.trees, ...this.stones];
+  }
+
+  /**
+   * Update hover detection using raycaster - generic for all Gatherable types
    */
   private updateHoverDetection(): void {
     this.raycaster.setFromCamera(this.mouse, this.camera);
     
-    const treeMeshes: THREE.Object3D[] = [];
-    for (const tree of this.trees) {
-      if (!tree.isCollected) {
-        treeMeshes.push(tree.getMesh());
-      }
+    // Collect all meshes via getGatherables()
+    const meshes: THREE.Object3D[] = [];
+    for (const g of this.getGatherables()) {
+      if (!g.isCollected) meshes.push(g.getMesh());
     }
     
-    const intersects = this.raycaster.intersectObjects(treeMeshes, true);
+    const intersects = this.raycaster.intersectObjects(meshes, true);
+    
+    // Reset hover state
+    this.hoveredResource = null;
     
     if (intersects.length > 0) {
       const hoveredObject = intersects[0].object;
       
-      for (const tree of this.trees) {
-        if (!tree.isCollected && this.isMeshChildOf(tree.getMesh(), hoveredObject)) {
-          // Only hover if tree is in range
-          if (tree.canGather(GATHER_RANGE, this.mesh.position)) {
-            this.hoveredTree = tree;
+      // Check all gatherables
+      for (const g of this.getGatherables()) {
+        if (!g.isCollected && this.isMeshChildOf(g.getMesh(), hoveredObject)) {
+          if (g.canGather(g.gatherRange, this.mesh.position)) {
+            this.hoveredResource = g;
             return;
           }
         }
       }
     }
-    
-    this.hoveredTree = null;
   }
 
   /**
-   * Update visual highlight for selected tree (gentle scale effect)
+   * Update visual highlight for selected tree (gentle scale effect) - tree-specific
    */
   private updateSelectionHighlight(delta: number): void {
     const targetScale = this.selectedTree ? SELECTION_SCALE : 1.0;
     
     for (const tree of this.trees) {
-      if (!tree.isCollected && !this.isTreeHoveredOrSelected(tree)) {
+      if (!tree.isCollected && tree !== this.hoveredResource && tree !== this.selectedTree) {
         const mesh = tree.getMesh();
         const originalScale = this.treeOriginalScales.get(tree);
         
@@ -170,29 +203,27 @@ export class Player {
   }
 
   /**
-   * Update visual highlight for hovered tree (subtle emissive glow)
+   * Update visual highlight for hovered resources (subtle emissive glow) - generic
    */
   private updateHoverHighlight(delta: number): void {
-    // Reset all hover effects first
-    for (const tree of this.trees) {
-      if (!tree.isCollected && tree !== this.hoveredTree && tree !== this.selectedTree) {
-        const materials = this.treeFoliageMaterials.get(tree);
-        const originalEmissive = this.treeOriginalEmissives.get(tree);
-        
-        if (materials && originalEmissive) {
+    const targetEmissive = new THREE.Color(HOVER_EMISSIVE);
+    
+    // Reset all gatherables that are NOT hovered
+    for (const g of this.getGatherables()) {
+      if (!g.isCollected && g !== this.hoveredResource && g !== this.selectedTree) {
+        const materials = this.originalMaterials.get(g);
+        if (materials) {
           for (const mat of materials) {
-            mat.emissive.lerp(originalEmissive, HOVER_LERP_SPEED * delta);
+            mat.emissive.lerp(new THREE.Color(0x000000), HOVER_LERP_SPEED * delta);
           }
         }
       }
     }
     
-    // Apply hover effect
-    if (this.hoveredTree && this.hoveredTree !== this.selectedTree) {
-      const materials = this.treeFoliageMaterials.get(this.hoveredTree);
-      
+    // Apply hover effect to hovered resource
+    if (this.hoveredResource && this.hoveredResource !== this.selectedTree) {
+      const materials = this.originalMaterials.get(this.hoveredResource);
       if (materials) {
-        const targetEmissive = new THREE.Color(HOVER_EMISSIVE);
         for (const mat of materials) {
           mat.emissive.lerp(targetEmissive, HOVER_LERP_SPEED * delta);
         }
@@ -201,44 +232,34 @@ export class Player {
   }
 
   /**
-   * Update near-range hints for trees within GATHER_RANGE (subtle pulsing emissive)
+   * Update near-range hints for resources within gather range (subtle pulsing emissive) - generic
    */
   private updateNearbyHints(delta: number): void {
     const time = Date.now() * 0.001;
     const pulseAmount = (Math.sin(time * 2) * 0.5 + 0.5) * 0.3; // Gentle pulse 0-0.3
     
-    for (const tree of this.trees) {
-      if (!tree.isCollected && !this.isTreeHoveredOrSelected(tree)) {
-        const inRange = tree.canGather(GATHER_RANGE, this.mesh.position);
-        const materials = this.treeFoliageMaterials.get(tree);
-        const originalEmissive = this.treeOriginalEmissives.get(tree);
+    const baseColor = new THREE.Color(NEARBY_EMISSIVE);
+    const pulseColor = new THREE.Color(NEARBY_EMISSIVE).addScalar(pulseAmount * 0.5);
+    const targetEmissive = new THREE.Color().lerpColors(baseColor, pulseColor, pulseAmount);
+    
+    for (const g of this.getGatherables()) {
+      if (!g.isCollected && g !== this.hoveredResource && g !== this.selectedTree) {
+        const inRange = g.canGather(g.gatherRange, this.mesh.position);
+        const materials = this.originalMaterials.get(g);
         
-        if (materials && originalEmissive) {
+        if (materials) {
           if (inRange) {
-            // Subtle pulsing emissive for nearby trees
-            const baseColor = new THREE.Color(NEARBY_EMISSIVE);
-            const pulseColor = new THREE.Color(NEARBY_EMISSIVE).addScalar(pulseAmount * 0.5);
-            const targetEmissive = new THREE.Color().lerpColors(baseColor, pulseColor, pulseAmount);
-            
             for (const mat of materials) {
               mat.emissive.lerp(targetEmissive, NEARBY_LERP_SPEED * delta);
             }
           } else {
-            // Reset to original emissive when out of range
             for (const mat of materials) {
-              mat.emissive.lerp(originalEmissive, NEARBY_LERP_SPEED * delta);
+              mat.emissive.lerp(new THREE.Color(0x000000), NEARBY_LERP_SPEED * delta);
             }
           }
         }
       }
     }
-  }
-
-  /**
-   * Check if tree is currently hovered or selected (skips normal effects)
-   */
-  private isTreeHoveredOrSelected(tree: TreeNode): boolean {
-    return tree === this.hoveredTree || tree === this.selectedTree;
   }
 
   update(delta: number): void {
@@ -286,24 +307,23 @@ export class Player {
 
     this.mesh.position.y = this.terrain.getHeightAt(this.mesh.position.x, this.mesh.position.z) + 1;
 
-    // Tree interaction - find nearby uncollected tree
-    let nearbyTree: TreeNode | null = null;
-
-    for (const tree of this.trees) {
-      if (!tree.isCollected && tree.canGather(GATHER_RANGE, this.mesh.position)) {
-        nearbyTree = tree;
-        break;
+    // E key gathering - unified for all resource types using getGatherables()
+    if (this.input.isDown('KeyE')) {
+      let nearestResource: Gatherable | null = null;
+      let nearestDistance = Infinity;
+      
+      for (const g of this.getGatherables()) {
+        if (!g.isCollected && g.canGather(g.gatherRange, this.mesh.position)) {
+          const dist = this.mesh.position.distanceTo(g.getWorldPosition());
+          if (dist < nearestDistance) {
+            nearestDistance = dist;
+            nearestResource = g;
+          }
+        }
       }
-    }
-
-    // E key gathering
-    if (nearbyTree && this.input.isDown('KeyE')) {
-      nearbyTree.gather();
-      inventory.addWood(1);
-      audio.playPlink();
-      nearbyTree.removeFromScene();
-      if (this.popupManager) {
-        this.popupManager.showWoodGathered(nearbyTree.getWorldPosition(), this.camera);
+      
+      if (nearestResource) {
+        this.gatherResource(nearestResource);
       }
     }
 
@@ -319,35 +339,68 @@ export class Player {
   }
 
   /**
+   * Unified gather function - single path for E-key and radial menu
+   * Handles inventory, audio, popup, and despawn all in one place
+   */
+  private gatherResource(resource: Gatherable): void {
+    // Check range first
+    if (!resource.canGather(resource.gatherRange, this.mesh.position)) {
+      return;
+    }
+    
+    // Perform gather and get result
+    const result = resource.gather();
+    
+    // Add to inventory based on resource type
+    switch (result.resourceType) {
+      case 'wood':
+        inventory.addWood(result.amount);
+        audio.playPlink();
+        if (this.popupManager) {
+          this.popupManager.showWoodGathered(result.position, this.camera);
+        }
+        break;
+      case 'stone':
+        inventory.addStone(result.amount);
+        audio.playStoneGather();
+        if (this.popupManager) {
+          this.popupManager.showStoneGathered(result.position, this.camera);
+        }
+        break;
+      default:
+        // Generic handling for future resources
+        inventory.addWood(result.amount); // Placeholder
+        audio.playPlink();
+        if (this.popupManager) {
+          this.popupManager.showAtWorldPosition(result.position, this.camera, `+${result.amount} ${result.gatherIcon}`);
+        }
+    }
+    
+    // Despawn the resource
+    resource.removeFromScene();
+    
+    // Hide radial menu if open
+    this.radialMenu?.hide();
+    
+    // Clear selection
+    this.selectedTree = null;
+  }
+
+  /**
    * Setup callbacks for radial menu actions
    */
   private setupRadialMenuCallbacks(): void {
     if (!this.radialMenu) return;
     
-    this.radialMenu.setOnGather((tree: TreeNode) => {
-      // Gather action - same logic as E key
-      if (tree.canGather(GATHER_RANGE, this.mesh.position)) {
-        tree.gather();
-        inventory.addWood(1);
-        audio.playPlink();
-        tree.removeFromScene();
-        
-        if (this.popupManager) {
-          this.popupManager.showWoodGathered(tree.getWorldPosition(), this.camera);
-        }
-        
-        // Hide menu after gathering
-        this.radialMenu?.hide();
-        this.selectedTree = null;
-      }
+    // Single gather callback for all resource types
+    this.radialMenu.setOnGather((resource: Gatherable) => {
+      this.gatherResource(resource);
     });
     
-    this.radialMenu.setOnInspect((tree: TreeNode) => {
-      // Show simple info
-      const info = 'Tree\nGives: Wood';
+    // Single inspect callback for all resource types
+    this.radialMenu.setOnInspect((resource: Gatherable) => {
       if (this.popupManager) {
-        const worldPos = tree.getWorldPosition();
-        this.popupManager.showAtWorldPosition(worldPos, this.camera, info);
+        this.popupManager.showAtWorldPosition(resource.getWorldPosition(), this.camera, resource.inspectText);
       }
     });
   }

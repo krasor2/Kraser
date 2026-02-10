@@ -108,6 +108,39 @@ export class AudioHelper {
     osc.start(now);
     osc.stop(now + duration);
   }
+
+  /**
+   * Play a duller, lower-pitched sound for stone gathering
+   * Lower frequency with quicker decay for stone/clack sound
+   */
+  playStoneGather(): void {
+    const ctx = getAudioContext();
+
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.type = 'square';
+    // Lower frequency for stone sound (200-350Hz)
+    const freq = 250 + Math.random() * 100;
+    osc.frequency.setValueAtTime(freq, ctx.currentTime);
+
+    const now = ctx.currentTime;
+    const duration = 0.08;
+
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.2, now + 0.01); // Quick attack
+    gain.gain.exponentialRampToValueAtTime(0.01, now + duration); // Quick decay
+
+    osc.start(now);
+    osc.stop(now + duration);
+  }
 }
 
 export const audio = new AudioHelper();
