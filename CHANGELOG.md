@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.0.4 - STEP 3: Mobile-like Interaction UX
+
+### Added
+- Click/tap tree to select (raycasting for mouse/touch interaction)
+- Visual highlight effects (trees glow when hovered/selected)
+- Radial context menu for tree actions (Gather, Inspect, Close)
+- Audio tick sounds on menu navigation
+
+### Changed
+- Input system now handles both keyboard and pointer events
+- Tree selection state managed separately from player proximity
+
+### Technical
+- New module: src/ui/radialMenu.ts
+- Pointer event handlers for click, move, contextmenu
+- Raycaster-based tree picking from camera
+
 ## v0.0.3 - STEP 2: First Fun Loop
 
 ### Fixed

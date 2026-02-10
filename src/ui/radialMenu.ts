@@ -25,7 +25,7 @@ export class RadialMenu {
     this.menu = this.createMenu();
     
     // Add click outside listener
-    document.addEventListener('pointerdown', this.handleOutsideClick.bind(this));
+    document.addEventListener('keydown', this.handleKeyDown.bind(this));
   }
 
   private createContainer(): HTMLElement {
@@ -189,7 +189,7 @@ export class RadialMenu {
     const screenPos = this.worldToScreen(worldPos);
     
     this.menu.style.left = `${screenPos.x}px`;
-    this.menu.style.top = `${screenPos.y - 80}px`; // Position above tree
+    this.menu.style.top = `${screenPos.y - 50}px`; // Position closer to tree
     this.menu.style.display = 'flex';
     
     // Trigger fade in
@@ -231,14 +231,13 @@ export class RadialMenu {
   }
 
   /**
-   * Handle clicks outside the menu to close it
+   * Handle ESC key to close menu (removed canvas click closing)
    */
-  private handleOutsideClick(event: PointerEvent): void {
-    if (this.menu.style.display !== 'flex') return;
-    if (this.menu.contains(event.target as Node)) return;
-    
-    this.hide();
-    if (this.onClose) this.onClose();
+  private handleKeyDown(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && this.menu.style.display === 'flex') {
+      this.hide();
+      if (this.onClose) this.onClose();
+    }
   }
 
   /**
@@ -258,7 +257,7 @@ export class RadialMenu {
    * Destroy the radial menu and clean up
    */
   destroy(): void {
-    document.removeEventListener('pointerdown', this.handleOutsideClick.bind(this));
+    document.removeEventListener('keydown', this.handleKeyDown.bind(this));
     this.menu.remove();
     this.container.remove();
   }

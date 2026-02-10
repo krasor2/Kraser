@@ -17,9 +17,19 @@ npm run build
 
 ## Controls
 
+### Movement
 - **WASD** or **Arrow Keys**: Move player
 - **Mouse Wheel**: Zoom in/out
+
+### Interaction
+- **Click/Tap** tree: Select tree
 - **E**: Gather wood from nearby trees
+- Radial Menu:
+  - **Gather**: Collect resources from selected tree
+  - **Inspect**: View tree details
+  - **Click center/outside**: Close menu
+
+### Other
 - **R**: Reset player position
 
 ## Project Structure

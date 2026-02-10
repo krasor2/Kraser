@@ -64,6 +64,13 @@ export class Player {
     
     // Setup hover detection
     this.canvas.addEventListener('mousemove', (event) => this.onMouseMove(event));
+    
+    // Setup ESC key to close radial menu
+    window.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        this.radialMenu?.hide();
+      }
+    });
 
     // Initialize tree visual state
     this.initializeTreeVisualState();
