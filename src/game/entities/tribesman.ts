@@ -285,6 +285,7 @@ export class Tribesman {
     if (this.gatherTimer >= this.GATHER_DURATION) {
       // Gather complete
       const result = this.targetGatherable.gather();
+      this.targetGatherable.removeFromScene();
       const current = this.carriedResources.get(result.resourceType) ?? 0;
       this.carriedResources.set(result.resourceType, current + result.amount);
       this.targetGatherable = null;
