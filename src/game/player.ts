@@ -19,14 +19,24 @@ export class Player {
   private trees: TreeNode[];
   private popupManager?: PopupManager;
   private camera: THREE.Camera;
+  
+  // Selection state
+  private selectedTree: TreeNode | null = null;
+  private raycaster: THREE.Raycaster = new THREE.Raycaster();
+  private mouse: THREE.Vector2 = new THREE.Vector2();
+  private canvas: HTMLCanvasElement;
 
-  constructor(scene: THREE.Scene, input: Input, groundY: number, terrain: Terrain, terrainSize: number = 50, trees: TreeNode[] = [], popupManager?: PopupManager, camera?: THREE.Camera) {
+  constructor(scene: THREE.Scene, input: Input, groundY: number, terrain: Terrain, terrainSize: number = 50, trees: TreeNode[] = [], popupManager?: PopupManager, camera?: THREE.Camera, canvas?: HTMLCanvasElement) {
     this.input = input;
     this.terrain = terrain;
     this.terrainSize = terrainSize;
     this.trees = trees;
     this.popupManager = popupManager;
     this.camera = camera || new THREE.Camera();
+    this.canvas = canvas || document.createElement('canvas');
+    
+    // Setup click/tap selection
+    this.canvas.addEventListener('pointerdown', (event) => this.onPointerDown(event));
 
     const geometry = new THREE.BoxGeometry(1, 2, 1);
     const material = new THREE.MeshStandardMaterial({
@@ -112,5 +122,65 @@ export class Player {
 
   getPosition(): THREE.Vector3 {
     return this.mesh.position;
+  }
+
+  /**
+   * Handle pointer down event for tree selection
+   */
+  private onPointerDown(event: PointerEvent): void {
+    // Calculate mouse position in normalized device coordinates (-1 to +1)
+    const rect = this.canvas.getBoundingClientRect();
+    this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+    // Update raycaster with camera and mouse position
+    this.raycaster.setFromCamera(this.mouse, this.camera);
+
+    // Collect all tree meshes for raycasting
+    const treeMeshes: THREE.Object3D[] = [];
+    for (const tree of this.trees) {
+      if (!tree.isCollected) {
+        treeMeshes.push(tree.getMesh());
+      }
+    }
+
+    // Raycast against tree meshes
+    const intersects = this.raycaster.intersectObjects(treeMeshes, true);
+    
+    if (intersects.length > 0) {
+      // Find which TreeNode owns the clicked mesh
+      const clickedObject = intersects[0].object;
+      
+      for (const tree of this.trees) {
+        if (!tree.isCollected && this.isMeshChildOf(tree.getMesh(), clickedObject)) {
+          // Check if player is within gather range
+          if (tree.canGather(GATHER_RANGE, this.mesh.position)) {
+            this.selectedTree = tree;
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  /**
+   * Check if object is a child of parent (including nested children)
+   */
+  private isMeshChildOf(parent: THREE.Object3D, child: THREE.Object3D): boolean {
+    let current: THREE.Object3D | null = child;
+    while (current) {
+      if (current === parent) {
+        return true;
+      }
+      current = current.parent;
+    }
+    return false;
+  }
+
+  /**
+   * Get currently selected tree
+   */
+  getSelectedTree(): TreeNode | null {
+    return this.selectedTree;
   }
 }

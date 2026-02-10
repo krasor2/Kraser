@@ -48,7 +48,8 @@ class Game {
       50,
       this.world.getTrees(),
       this.popupManager,
-      threeCamera
+      threeCamera,
+      this.renderer.getCanvas()
     );
 
     this.loop.start((delta) => this.update(delta));
