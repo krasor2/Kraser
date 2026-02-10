@@ -29,7 +29,7 @@ export class Tribesman {
   private stockpileRange: number = 3;
 
   // Gathering
-  private carriedWood: number = 0;
+  private carriedResources: Map<string, number> = new Map();
   private readonly CARRY_CAPACITY: number = 3;
   private gatherTimer: number = 0;
   private readonly GATHER_DURATION: number = 1.0; // seconds
@@ -137,7 +137,7 @@ export class Tribesman {
    * Get carried wood amount
    */
   getCarriedWood(): number {
-    return this.carriedWood;
+    return this.carriedResources.get('wood') ?? 0;
   }
 
   /**
@@ -272,7 +272,7 @@ export class Tribesman {
     // Re-check target validity
     if (!this.targetGatherable || this.targetGatherable.isCollected) {
       // Target gone, find new one or go to stockpile
-      if (this.carriedWood > 0) {
+      if (this.hasCarriedResources()) {
         this.state = 'GoToStockpile';
       } else {
         this.state = 'Idle';
@@ -285,11 +285,12 @@ export class Tribesman {
     if (this.gatherTimer >= this.GATHER_DURATION) {
       // Gather complete
       const result = this.targetGatherable.gather();
-      this.carriedWood += result.amount;
+      const current = this.carriedResources.get(result.resourceType) ?? 0;
+      this.carriedResources.set(result.resourceType, current + result.amount);
       this.targetGatherable = null;
 
       // Go to stockpile if full, otherwise find next tree
-      if (this.carriedWood >= this.CARRY_CAPACITY) {
+      if (this.getTotalCarried() >= this.CARRY_CAPACITY) {
         this.state = 'GoToStockpile';
       } else {
         this.state = 'Idle'; // Will find new target in Idle
@@ -301,7 +302,7 @@ export class Tribesman {
    * GoToStockpile state - carry wood to stockpile
    */
   private updateGoToStockpile(delta: number): void {
-    if (!this.jobActive && this.carriedWood === 0) {
+    if (!this.jobActive && !this.hasCarriedResources()) {
       this.state = 'Idle';
       return;
     }
@@ -327,19 +328,37 @@ export class Tribesman {
   }
 
   /**
-   * Deposit state - transfer wood to stockpile
+   * Deposit state - transfer all carried resources to stockpile
    */
   private updateDeposit(_delta: number): void {
-    if (this.carriedWood > 0) {
-      this.stockpile.addWood(this.carriedWood);
-      this.carriedWood = 0;
+    for (const [resourceType, amount] of this.carriedResources) {
+      this.stockpile.add(resourceType, amount);
     }
+    this.carriedResources.clear();
 
-    // Return to work if job still active
+    // Return to work if job still active, otherwise Idle
     if (this.jobActive) {
-      this.state = 'Idle';
+      this.state = 'GoToTarget';
     } else {
       this.state = 'Idle';
     }
+  }
+
+  /**
+   * Check if carrying any resources
+   */
+  private hasCarriedResources(): boolean {
+    return this.carriedResources.size > 0;
+  }
+
+  /**
+   * Get total amount of all carried resources
+   */
+  private getTotalCarried(): number {
+    let total = 0;
+    for (const amount of this.carriedResources.values()) {
+      total += amount;
+    }
+    return total;
   }
 }

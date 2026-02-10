@@ -79,18 +79,32 @@ export class Stockpile {
   }
 
   /**
-   * Add wood to the stockpile
+   * Add resources to stockpile
    */
-  addWood(amount: number): void {
-    const current = this.storage.get('wood') ?? 0;
-    this.storage.set('wood', current + amount);
+  add(resourceType: string, amount: number): void {
+    const current = this.storage.get(resourceType) ?? 0;
+    this.storage.set(resourceType, current + amount);
   }
 
   /**
-   * Get amount of wood in stockpile
+   * Add wood to the stockpile (convenience wrapper)
+   */
+  addWood(amount: number): void {
+    this.add('wood', amount);
+  }
+
+  /**
+   * Get amount of resources in stockpile
+   */
+  get(resourceType: string): number {
+    return this.storage.get(resourceType) ?? 0;
+  }
+
+  /**
+   * Get amount of wood in stockpile (convenience wrapper)
    */
   getWood(): number {
-    return this.storage.get('wood') ?? 0;
+    return this.get('wood');
   }
 
   /**
