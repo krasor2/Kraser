@@ -5,6 +5,10 @@ import { Loop } from './engine/loop';
 import { World } from './game/world';
 import { Player } from './game/player';
 import { Camera } from './game/camera';
+import { inventory } from './game/inventory';
+import { audio } from './audio/audio';
+import { HUD } from './ui/hud';
+import { PopupManager } from './ui/popup';
 
 class Game {
   private renderer: Renderer;
@@ -13,6 +17,7 @@ class Game {
   private world: World;
   private player: Player;
   private camera: Camera;
+  private popupManager: PopupManager;
 
   constructor() {
     const container = document.getElementById('game-container') as HTMLElement;
@@ -26,9 +31,25 @@ class Game {
 
     const terrain = this.world.getTerrain();
     const groundY = terrain.getHeightAt(0, 0);
-    this.player = new Player(scene, this.input, groundY, terrain);
 
-    this.camera = new Camera(this.renderer.getCamera(), this.input);
+    // Initialize audio for side effects (used by player)
+    void audio;
+
+    this.popupManager = new PopupManager();
+    new HUD(inventory);
+
+    const threeCamera = this.renderer.getCamera();
+    this.camera = new Camera(threeCamera, this.input);
+    this.player = new Player(
+      scene,
+      this.input,
+      groundY,
+      terrain,
+      50,
+      this.world.getTrees(),
+      this.popupManager,
+      threeCamera
+    );
 
     this.loop.start((delta) => this.update(delta));
   }

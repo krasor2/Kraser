@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { Terrain } from './terrain';
+import { TreeNode, createTrees } from './resources/tree';
 
 export class World {
   private scene: THREE.Scene;
   private terrain!: Terrain;
+  private trees: TreeNode[] = [];
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     this.createTerrain();
+    this.createTrees();
     this.createLighting();
   }
 
@@ -20,6 +23,13 @@ export class World {
       resolution: 64
     });
     this.scene.add(this.terrain.getMesh());
+  }
+
+  private createTrees(): void {
+    this.trees = createTrees(this.terrain, 20);
+    for (const tree of this.trees) {
+      this.scene.add(tree.getMesh());
+    }
   }
 
   private createLighting(): void {
@@ -42,5 +52,9 @@ export class World {
 
   getTerrain(): Terrain {
     return this.terrain;
+  }
+
+  getTrees(): TreeNode[] {
+    return this.trees;
   }
 }
