@@ -5,6 +5,7 @@ import { StoneNode, createStones } from './resources/stone';
 import { Gatherable } from './resources/gatherable';
 import { Stockpile } from './entities/stockpile';
 import { Tribesman } from './entities/tribesman';
+import { Workbench } from './entities/workbench';
 
 export class World {
   private scene: THREE.Scene;
@@ -14,6 +15,7 @@ export class World {
   private stockpile!: Stockpile;
   private tribesman!: Tribesman;
   private miner!: Tribesman;
+  private workbenches: Workbench[] = [];
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -129,6 +131,15 @@ export class World {
 
   getMiner(): Tribesman {
     return this.miner;
+  }
+
+  addWorkbench(workbench: Workbench): void {
+    this.workbenches.push(workbench);
+    this.scene.add(workbench.getMesh());
+  }
+
+  getWorkbenches(): Workbench[] {
+    return this.workbenches;
   }
 
   /**

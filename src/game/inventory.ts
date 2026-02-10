@@ -31,6 +31,18 @@ export class Inventory {
     return this.state.stone;
   }
 
+  canAfford(wood: number, stone: number): boolean {
+    return this.state.wood >= wood && this.state.stone >= stone;
+  }
+
+  spend(wood: number, stone: number): boolean {
+    if (!this.canAfford(wood, stone)) return false;
+    this.state.wood -= wood;
+    this.state.stone -= stone;
+    this.notifyListeners();
+    return true;
+  }
+
   getState(): InventoryState {
     return { ...this.state };
   }

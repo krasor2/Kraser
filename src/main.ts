@@ -30,6 +30,10 @@ class Game {
     const scene = this.renderer.getScene();
     this.world = new World(scene);
 
+    // Set initial resources for testing craft + place
+    inventory.addWood(10);
+    inventory.addStone(10);
+
     const terrain = this.world.getTerrain();
     const groundY = terrain.getHeightAt(0, 0);
 
@@ -52,8 +56,7 @@ class Game {
       this.popupManager,
       threeCamera,
       this.renderer.getCanvas(),
-      this.world.getTribesman(),
-      this.world.getMiner()
+      this.world
     );
 
     this.loop.start((delta) => this.update(delta));

@@ -80,6 +80,10 @@ export class Terrain {
     return this.mesh;
   }
 
+  public getHalfSize(): number {
+    return this.size / 2;
+  }
+
   /**
    * Create the terrain mesh with procedural height modification
    */
