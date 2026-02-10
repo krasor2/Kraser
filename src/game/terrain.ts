@@ -46,16 +46,9 @@ function noise(x: number, z: number, seed: number): number {
 export class Terrain {
   private settings: TerrainSettings;
   private mesh: THREE.Mesh;
-  private geometry: THREE.PlaneGeometry;
 
   constructor(settings: Partial<TerrainSettings> = {}) {
     this.settings = { ...DEFAULT_TERRAIN_SETTINGS, ...settings };
-    this.geometry = new THREE.PlaneGeometry(
-      this.settings.size,
-      this.settings.size,
-      this.settings.resolution,
-      this.settings.resolution
-    );
     this.mesh = this.createTerrainMesh();
   }
 
